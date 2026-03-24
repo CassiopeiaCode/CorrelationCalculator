@@ -125,11 +125,11 @@ function renderRecords() {
 function buildValueRow(value) {
     const inputHtml = value.value_type === "bool"
       ? `
-        <select class="bool-select" data-variable-id="${value.variable_id}">
-          <option value="null" ${value.is_null ? "selected" : ""}>空值</option>
-          <option value="0" ${!value.is_null && value.value_text === "0" ? "selected" : ""}>False</option>
-          <option value="1" ${!value.is_null && value.value_text === "1" ? "selected" : ""}>True</option>
-        </select>
+        <div class="bool-segmented" data-variable-id="${value.variable_id}" data-value="${value.is_null ? "null" : value.value_text}">
+          <button type="button" class="bool-chip ${!value.is_null && value.value_text === "1" ? "active" : ""}" data-bool-value="1">是</button>
+          <button type="button" class="bool-chip ${!value.is_null && value.value_text === "0" ? "active" : ""}" data-bool-value="0">否</button>
+          <button type="button" class="bool-chip ${value.is_null ? "active" : ""}" data-bool-value="null">无</button>
+        </div>
       `
       : `
         <div class="float-input-wrap">
@@ -144,7 +144,7 @@ function buildValueRow(value) {
         <span class="badge">${value.kind === "independent" ? "自" : "因"} / ${value.value_type}</span>
       </div>
       ${inputHtml}
-      <button type="button" class="quiet-btn clear-btn" data-variable-id="${value.variable_id}">设为空</button>
+      <button type="button" class="quiet-btn clear-btn" data-variable-id="${value.variable_id}">清空</button>
     </div>
   `;
 }
@@ -223,9 +223,21 @@ function renderRecordEditor() {
       const variableId = Number(button.dataset.variableId);
       const input = editor.querySelector(`[data-variable-id="${variableId}"]`);
       if (!input) return;
-      if (input.tagName === "SELECT") input.value = "null";
+      if (input.classList.contains("bool-segmented")) setBoolSegmentValue(input, "null");
       else input.value = "";
     };
+  });
+  editor.querySelectorAll(".bool-segmented").forEach((group) => {
+    group.querySelectorAll(".bool-chip").forEach((chip) => {
+      chip.onclick = () => setBoolSegmentValue(group, chip.dataset.boolValue);
+    });
+  });
+}
+
+function setBoolSegmentValue(group, value) {
+  group.dataset.value = value;
+  group.querySelectorAll(".bool-chip").forEach((chip) => {
+    chip.classList.toggle("active", chip.dataset.boolValue === value);
   });
 }
 
@@ -363,10 +375,11 @@ async function saveRecordValues() {
     const input = document.querySelector(`[data-variable-id="${value.variable_id}"]`);
     if (!input) return { variable_id: value.variable_id, is_null: true };
     if (value.value_type === "bool") {
-      if (input.value === "null") {
+      const boolValue = input.dataset.value ?? "null";
+      if (boolValue === "null") {
         return { variable_id: value.variable_id, value_text: null, is_null: true };
       }
-      return { variable_id: value.variable_id, value_text: input.value, is_null: false };
+      return { variable_id: value.variable_id, value_text: boolValue, is_null: false };
     }
     const raw = input.value.trim();
     return { variable_id: value.variable_id, value_text: raw, is_null: raw === "" };
@@ -382,6 +395,7 @@ async function saveRecordValues() {
     await loadCorrelation();
     $("save-feedback").textContent = "保存成功";
     $("save-feedback").classList.remove("hidden");
+    $("save-hint").textContent = "已同步到本地数据文件";
     window.clearTimeout(state.saveFeedbackTimer);
     state.saveFeedbackTimer = window.setTimeout(() => {
       $("save-feedback").classList.add("hidden");
