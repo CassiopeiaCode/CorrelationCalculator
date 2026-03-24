@@ -93,6 +93,15 @@
               <h2>已有课题</h2>
             </div>
             <div id="project-list" class="project-list"></div>
+            <details id="project-trash-panel" class="compact-details">
+              <summary>
+                <span>
+                  <p class="section-kicker">Trash</p>
+                  <h2>课题垃圾箱</h2>
+                </span>
+              </summary>
+              <div id="project-trash-list" class="project-trash-list"></div>
+            </details>
           </aside>
 
           <section id="content" class="panel content" aria-live="polite">
@@ -163,6 +172,15 @@
                     </form>
                     <div id="variable-list" class="variable-list"></div>
                   </div>
+                  <details id="variable-trash-panel" class="compact-details">
+                    <summary>
+                      <span>
+                        <p class="section-kicker">Trash</p>
+                        <h4>变量垃圾箱</h4>
+                      </span>
+                    </summary>
+                    <div id="variable-trash-list" class="variable-list"></div>
+                  </details>
                 </div>
               </section>
 
@@ -181,6 +199,15 @@
                         <input id="record-search" placeholder="搜索记录名或日期" />
                       </div>
                       <div id="record-list" class="record-list" role="list" aria-label="记录列表"></div>
+                      <details id="record-trash-panel" class="compact-details">
+                        <summary>
+                          <span>
+                            <p class="section-kicker">Trash</p>
+                            <h4>记录垃圾箱</h4>
+                          </span>
+                        </summary>
+                        <div id="record-trash-list" class="record-list" role="list" aria-label="记录垃圾箱"></div>
+                      </details>
                     </div>
                     <div id="record-editor" class="record-editor" role="region" aria-label="记录编辑器">
                       <p class="muted">选择记录后开始编辑。</p>

@@ -77,6 +77,10 @@ class ProjectUpdate(BaseModel):
     description: str = ""
 
 
+class ProjectReorderPayload(BaseModel):
+    project_ids: list[int]
+
+
 class VariableCreate(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     kind: str
@@ -123,14 +127,18 @@ def row_to_project(row: Any) -> dict[str, Any]:
         "id": row["id"],
         "name": row["name"],
         "description": row["description"],
+        "sort_order": row["sort_order"],
+        "deleted_at": row["deleted_at"],
         "created_at": row["created_at"],
     }
 
 
-def fetch_project_or_404(project_id: int) -> dict[str, Any]:
+def fetch_project_or_404(project_id: int, *, include_deleted: bool = False) -> dict[str, Any]:
     with get_connection() as conn:
         row = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
         if row is None:
+            raise HTTPException(status_code=404, detail="Project not found.")
+        if not include_deleted and row["deleted_at"] is not None:
             raise HTTPException(status_code=404, detail="Project not found.")
         return row_to_project(row)
 
@@ -138,14 +146,24 @@ def fetch_project_or_404(project_id: int) -> dict[str, Any]:
 def fetch_project_detail(project_id: int) -> dict[str, Any]:
     with get_connection() as conn:
         project_row = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
-        if project_row is None:
+        if project_row is None or project_row["deleted_at"] is not None:
             raise HTTPException(status_code=404, detail="Project not found.")
 
         variable_rows = conn.execute(
-            "SELECT * FROM variables WHERE project_id = ? ORDER BY sort_order, id", (project_id,)
+            """
+            SELECT * FROM variables
+            WHERE project_id = ? AND deleted_at IS NULL
+            ORDER BY sort_order, id
+            """,
+            (project_id,),
         ).fetchall()
         record_rows = conn.execute(
-            "SELECT * FROM records WHERE project_id = ? ORDER BY created_at DESC, id DESC", (project_id,)
+            """
+            SELECT * FROM records
+            WHERE project_id = ? AND deleted_at IS NULL
+            ORDER BY created_at DESC, id DESC
+            """,
+            (project_id,),
         ).fetchall()
 
         return {
@@ -178,7 +196,7 @@ def fetch_record_detail(project_id: int, record_id: int) -> dict[str, Any]:
         record = conn.execute(
             "SELECT * FROM records WHERE id = ? AND project_id = ?", (record_id, project_id)
         ).fetchone()
-        if record is None:
+        if record is None or record["deleted_at"] is not None:
             raise HTTPException(status_code=404, detail="Record not found.")
 
         variable_rows = conn.execute(
@@ -187,7 +205,7 @@ def fetch_record_detail(project_id: int, record_id: int) -> dict[str, Any]:
             FROM variables v
             LEFT JOIN record_values rv
                 ON rv.variable_id = v.id AND rv.record_id = ?
-            WHERE v.project_id = ?
+            WHERE v.project_id = ? AND v.deleted_at IS NULL
             ORDER BY v.sort_order, v.id
             """,
             (record_id, project_id),
@@ -216,7 +234,11 @@ def fetch_record_detail(project_id: int, record_id: int) -> dict[str, Any]:
 def collect_pairs(project_id: int, x_id: int, y_id: int):
     with get_connection() as conn:
         variable_rows = conn.execute(
-            "SELECT * FROM variables WHERE project_id = ? AND id IN (?, ?)", (project_id, x_id, y_id)
+            """
+            SELECT * FROM variables
+            WHERE project_id = ? AND id IN (?, ?) AND deleted_at IS NULL
+            """,
+            (project_id, x_id, y_id),
         ).fetchall()
         if len(variable_rows) != 2:
             raise HTTPException(status_code=404, detail="Variable not found.")
@@ -232,7 +254,7 @@ def collect_pairs(project_id: int, x_id: int, y_id: int):
                 ON xv.record_id = r.id AND xv.variable_id = ?
             LEFT JOIN record_values yv
                 ON yv.record_id = r.id AND yv.variable_id = ?
-            WHERE r.project_id = ?
+            WHERE r.project_id = ? AND r.deleted_at IS NULL
             ORDER BY r.created_at, r.id
             """,
             (x_id, y_id, project_id),
@@ -246,6 +268,31 @@ def collect_pairs(project_id: int, x_id: int, y_id: int):
                 continue
             pairs.append((x_value, y_value))
         return pairs, variables[x_id], variables[y_id]
+
+
+def fetch_project_trash(project_id: int) -> dict[str, Any]:
+    fetch_project_or_404(project_id)
+    with get_connection() as conn:
+        variable_rows = conn.execute(
+            """
+            SELECT * FROM variables
+            WHERE project_id = ? AND deleted_at IS NOT NULL
+            ORDER BY deleted_at DESC, id DESC
+            """,
+            (project_id,),
+        ).fetchall()
+        record_rows = conn.execute(
+            """
+            SELECT * FROM records
+            WHERE project_id = ? AND deleted_at IS NOT NULL
+            ORDER BY deleted_at DESC, id DESC
+            """,
+            (project_id,),
+        ).fetchall()
+    return {
+        "variables": [dict(row) for row in variable_rows],
+        "records": [dict(row) for row in record_rows],
+    }
 
 
 @app.get("/")
@@ -275,7 +322,18 @@ def session_state(request: Request) -> dict[str, bool]:
 @app.get("/api/projects")
 def list_projects(_: None = Depends(require_auth)) -> list[dict[str, Any]]:
     with get_connection() as conn:
-        rows = conn.execute("SELECT * FROM projects ORDER BY created_at DESC, id DESC").fetchall()
+        rows = conn.execute(
+            "SELECT * FROM projects WHERE deleted_at IS NULL ORDER BY sort_order, id"
+        ).fetchall()
+        return [row_to_project(row) for row in rows]
+
+
+@app.get("/api/trash/projects")
+def list_project_trash(_: None = Depends(require_auth)) -> list[dict[str, Any]]:
+    with get_connection() as conn:
+        rows = conn.execute(
+            "SELECT * FROM projects WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC, id DESC"
+        ).fetchall()
         return [row_to_project(row) for row in rows]
 
 
@@ -283,9 +341,12 @@ def list_projects(_: None = Depends(require_auth)) -> list[dict[str, Any]]:
 def create_project(payload: ProjectCreate, _: None = Depends(require_auth)) -> dict[str, Any]:
     try:
         with get_connection() as conn:
+            next_sort_order = conn.execute(
+                "SELECT COALESCE(MAX(sort_order), 0) + 1 FROM projects"
+            ).fetchone()[0]
             cursor = conn.execute(
-                "INSERT INTO projects (name, description, created_at) VALUES (?, ?, ?)",
-                (payload.name.strip(), payload.description.strip(), now_text()),
+                "INSERT INTO projects (name, description, sort_order, created_at) VALUES (?, ?, ?, ?)",
+                (payload.name.strip(), payload.description.strip(), next_sort_order, now_text()),
             )
             project_id = cursor.lastrowid
     except Exception as exc:
@@ -295,11 +356,26 @@ def create_project(payload: ProjectCreate, _: None = Depends(require_auth)) -> d
     return fetch_project_or_404(project_id)
 
 
+@app.put("/api/projects/reorder")
+def reorder_projects(payload: ProjectReorderPayload, _: None = Depends(require_auth)) -> dict[str, bool]:
+    with get_connection() as conn:
+        rows = conn.execute("SELECT id FROM projects WHERE deleted_at IS NULL ORDER BY sort_order, id").fetchall()
+        existing_ids = [row["id"] for row in rows]
+        if sorted(payload.project_ids) != sorted(existing_ids):
+            raise HTTPException(status_code=400, detail="Project order payload does not match active projects.")
+        for sort_order, project_id in enumerate(payload.project_ids, start=1):
+            conn.execute(
+                "UPDATE projects SET sort_order = ? WHERE id = ? AND deleted_at IS NULL",
+                (sort_order, project_id),
+            )
+    return {"ok": True}
+
+
 @app.put("/api/projects/{project_id}")
 def update_project(project_id: int, payload: ProjectUpdate, _: None = Depends(require_auth)) -> dict[str, Any]:
     with get_connection() as conn:
         cursor = conn.execute(
-            "UPDATE projects SET name = ?, description = ? WHERE id = ?",
+            "UPDATE projects SET name = ?, description = ? WHERE id = ? AND deleted_at IS NULL",
             (payload.name.strip(), payload.description.strip(), project_id),
         )
         if cursor.rowcount == 0:
@@ -310,6 +386,33 @@ def update_project(project_id: int, payload: ProjectUpdate, _: None = Depends(re
 @app.get("/api/projects/{project_id}")
 def project_detail(project_id: int, _: None = Depends(require_auth)) -> dict[str, Any]:
     return fetch_project_detail(project_id)
+
+
+@app.delete("/api/projects/{project_id}")
+def delete_project(project_id: int, _: None = Depends(require_auth)) -> dict[str, bool]:
+    fetch_project_or_404(project_id)
+    with get_connection() as conn:
+        conn.execute(
+            "UPDATE projects SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL",
+            (now_text(), project_id),
+        )
+    return {"ok": True}
+
+
+@app.post("/api/trash/projects/{project_id}/restore")
+def restore_project(project_id: int, _: None = Depends(require_auth)) -> dict[str, bool]:
+    project = fetch_project_or_404(project_id, include_deleted=True)
+    if project["deleted_at"] is None:
+        raise HTTPException(status_code=400, detail="Project is not in trash.")
+    with get_connection() as conn:
+        next_sort_order = conn.execute(
+            "SELECT COALESCE(MAX(sort_order), 0) + 1 FROM projects"
+        ).fetchone()[0]
+        conn.execute(
+            "UPDATE projects SET deleted_at = NULL, sort_order = ? WHERE id = ?",
+            (next_sort_order, project_id),
+        )
+    return {"ok": True}
 
 
 @app.post("/api/projects/{project_id}/variables")
@@ -341,6 +444,11 @@ def create_variable(project_id: int, payload: VariableCreate, _: None = Depends(
         raise
 
 
+@app.get("/api/projects/{project_id}/trash")
+def project_trash(project_id: int, _: None = Depends(require_auth)) -> dict[str, Any]:
+    return fetch_project_trash(project_id)
+
+
 @app.put("/api/projects/{project_id}/variables/reorder")
 def reorder_variables(
     project_id: int, payload: VariableReorderPayload, _: None = Depends(require_auth)
@@ -352,7 +460,7 @@ def reorder_variables(
     with get_connection() as conn:
         for sort_order, variable_id in enumerate(payload.variable_ids, start=1):
             conn.execute(
-                "UPDATE variables SET sort_order = ? WHERE id = ? AND project_id = ?",
+                "UPDATE variables SET sort_order = ? WHERE id = ? AND project_id = ? AND deleted_at IS NULL",
                 (sort_order, variable_id, project_id),
             )
     return {"ok": True}
@@ -376,6 +484,44 @@ def rename_variable(project_id: int, variable_id: int, payload: VariableRename, 
         if "UNIQUE constraint failed" in str(exc):
             raise HTTPException(status_code=400, detail="Variable name already exists in this project.") from exc
         raise
+
+
+@app.delete("/api/projects/{project_id}/variables/{variable_id}")
+def delete_variable(project_id: int, variable_id: int, _: None = Depends(require_auth)) -> dict[str, bool]:
+    fetch_project_or_404(project_id)
+    with get_connection() as conn:
+        cursor = conn.execute(
+            """
+            UPDATE variables
+            SET deleted_at = ?
+            WHERE id = ? AND project_id = ? AND deleted_at IS NULL
+            """,
+            (now_text(), variable_id, project_id),
+        )
+        if cursor.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Variable not found.")
+    return {"ok": True}
+
+
+@app.post("/api/projects/{project_id}/trash/variables/{variable_id}/restore")
+def restore_variable(project_id: int, variable_id: int, _: None = Depends(require_auth)) -> dict[str, bool]:
+    fetch_project_or_404(project_id)
+    with get_connection() as conn:
+        row = conn.execute(
+            "SELECT * FROM variables WHERE id = ? AND project_id = ?",
+            (variable_id, project_id),
+        ).fetchone()
+        if row is None or row["deleted_at"] is None:
+            raise HTTPException(status_code=404, detail="Variable not found in trash.")
+        next_sort_order = conn.execute(
+            "SELECT COALESCE(MAX(sort_order), 0) + 1 FROM variables WHERE project_id = ?",
+            (project_id,),
+        ).fetchone()[0]
+        conn.execute(
+            "UPDATE variables SET deleted_at = NULL, sort_order = ? WHERE id = ? AND project_id = ?",
+            (next_sort_order, variable_id, project_id),
+        )
+    return {"ok": True}
 
 
 @app.post("/api/projects/{project_id}/records")
@@ -404,12 +550,46 @@ def record_detail(project_id: int, record_id: int, _: None = Depends(require_aut
 def rename_record(project_id: int, record_id: int, payload: RecordRename, _: None = Depends(require_auth)):
     with get_connection() as conn:
         cursor = conn.execute(
-            "UPDATE records SET display_name = ?, updated_at = ? WHERE id = ? AND project_id = ?",
+            "UPDATE records SET display_name = ?, updated_at = ? WHERE id = ? AND project_id = ? AND deleted_at IS NULL",
             (payload.display_name.strip(), now_text(), record_id, project_id),
         )
         if cursor.rowcount == 0:
             raise HTTPException(status_code=404, detail="Record not found.")
     return fetch_record_detail(project_id, record_id)
+
+
+@app.delete("/api/projects/{project_id}/records/{record_id}")
+def delete_record(project_id: int, record_id: int, _: None = Depends(require_auth)) -> dict[str, bool]:
+    fetch_project_or_404(project_id)
+    with get_connection() as conn:
+        cursor = conn.execute(
+            """
+            UPDATE records
+            SET deleted_at = ?
+            WHERE id = ? AND project_id = ? AND deleted_at IS NULL
+            """,
+            (now_text(), record_id, project_id),
+        )
+        if cursor.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Record not found.")
+    return {"ok": True}
+
+
+@app.post("/api/projects/{project_id}/trash/records/{record_id}/restore")
+def restore_record(project_id: int, record_id: int, _: None = Depends(require_auth)) -> dict[str, bool]:
+    fetch_project_or_404(project_id)
+    with get_connection() as conn:
+        row = conn.execute(
+            "SELECT * FROM records WHERE id = ? AND project_id = ?",
+            (record_id, project_id),
+        ).fetchone()
+        if row is None or row["deleted_at"] is None:
+            raise HTTPException(status_code=404, detail="Record not found in trash.")
+        conn.execute(
+            "UPDATE records SET deleted_at = NULL WHERE id = ? AND project_id = ?",
+            (record_id, project_id),
+        )
+    return {"ok": True}
 
 
 @app.put("/api/projects/{project_id}/records/{record_id}/values")
@@ -498,7 +678,7 @@ def fit_insight(
 
 
 def run() -> None:
-    uvicorn.run("app.main:app", host=get_app_host(), port=get_app_port(), reload=True)
+    uvicorn.run("app.main:app", host=get_app_host(), port=get_app_port(), reload=False)
 
 
 if __name__ == "__main__":

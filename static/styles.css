@@ -175,6 +175,11 @@ h1, h2, h3, p { margin-top: 0; }
 .project-list {
   margin-top: 1rem;
 }
+.project-trash-list {
+  display: grid;
+  gap: 0.7rem;
+  margin-top: 0.9rem;
+}
 .project-card, .record-item, .variable-item, .value-row {
   border: 1px solid var(--line);
   background: rgba(255, 255, 255, 0.66);
@@ -182,6 +187,28 @@ h1, h2, h3, p { margin-top: 0; }
   padding: 0.9rem;
   min-width: 0;
   transition: all 0.2s ease;
+}
+.project-card,
+.trash-item {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0.7rem;
+}
+.card-main {
+  min-width: 0;
+}
+.card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+.trash-item {
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.66);
+  border-radius: 18px;
+  padding: 0.9rem;
 }
 .project-card:hover, .record-item:hover, .variable-item:hover {
   border-color: rgba(201, 92, 43, 0.3);
@@ -202,6 +229,11 @@ h1, h2, h3, p { margin-top: 0; }
   background: rgba(255, 241, 229, 0.9);
 }
 .project-card button, .record-item button, .ghost, .variable-item button {
+  background: transparent;
+  color: #8c3f1d;
+  border: 1px solid rgba(140, 63, 29, 0.3);
+}
+.trash-item button {
   background: transparent;
   color: #8c3f1d;
   border: 1px solid rgba(140, 63, 29, 0.3);
@@ -363,7 +395,7 @@ h1, h2, h3, p { margin-top: 0; }
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(10.5rem, 1fr));
   grid-auto-flow: dense;
-  grid-auto-rows: 6.75rem;
+  grid-auto-rows: 8.25rem;
   gap: 0.75rem;
   max-height: min(70vh, 42rem);
   overflow-y: auto;

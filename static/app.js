@@ -1,6 +1,8 @@
 const state = {
   session: { authenticated: false },
   projects: [],
+  projectTrash: [],
+  projectItemTrash: { variables: [], records: [] },
   selectedProjectId: null,
   projectDetail: null,
   selectedRecordId: null,
@@ -13,6 +15,19 @@ const state = {
 };
 
 const dragState = {
+  pointerId: null,
+  item: null,
+  handle: null,
+  placeholder: null,
+  ghost: null,
+  offsetX: 0,
+  offsetY: 0,
+  startX: 0,
+  startY: 0,
+  moved: false,
+};
+
+const projectDragState = {
   pointerId: null,
   item: null,
   handle: null,
@@ -94,11 +109,47 @@ function renderProjects() {
   const list = $("project-list");
   list.innerHTML = "";
   state.projects.forEach((project) => {
-    const card = document.createElement("button");
+    const card = document.createElement("div");
     card.className = `project-card ${project.id === state.selectedProjectId ? "active" : ""}`;
-    card.innerHTML = `<strong>${project.name}</strong><p class="muted">${project.description || "无描述"}</p>`;
-    card.onclick = () => selectProject(project.id);
+    card.dataset.projectId = String(project.id);
+    card.innerHTML = `
+      <div class="card-main">
+        <strong>${project.name}</strong>
+        <p class="muted">${project.description || "无描述"}</p>
+      </div>
+      <div class="card-actions">
+        <button type="button" class="drag-handle project-drag-handle" aria-label="拖动课题排序">拖动</button>
+        <button type="button" class="quiet-btn delete-project-btn">删除</button>
+      </div>
+    `;
+    card.onclick = (event) => {
+      if (event.target.closest(".card-actions")) return;
+      selectProject(project.id);
+    };
+    card.querySelector(".delete-project-btn").onclick = () => deleteProject(project.id);
     list.appendChild(card);
+  });
+  bindProjectReordering();
+  renderProjectTrash();
+}
+
+function renderProjectTrash() {
+  const list = $("project-trash-list");
+  list.innerHTML = "";
+  state.projectTrash.forEach((project) => {
+    const item = document.createElement("div");
+    item.className = "trash-item";
+    item.innerHTML = `
+      <div class="card-main">
+        <strong>${project.name}</strong>
+        <p class="muted">${project.deleted_at || "已删除"}</p>
+      </div>
+      <div class="card-actions">
+        <button type="button" class="quiet-btn">还原</button>
+      </div>
+    `;
+    item.querySelector("button").onclick = () => restoreProject(project.id);
+    list.appendChild(item);
   });
 }
 
@@ -133,6 +184,7 @@ function renderVariables() {
         <div class="variable-item-actions">
           <button type="button" class="drag-handle" aria-label="拖动排序">拖动</button>
           <button type="button" class="quiet-btn">改名</button>
+          <button type="button" class="quiet-btn delete-variable-btn">删除</button>
         </div>
       </div>
     `;
@@ -162,15 +214,170 @@ function renderVariables() {
         showToast(error.message, 'error');
       }
     };
+    item.querySelector(".delete-variable-btn").onclick = () => deleteVariable(variable.id);
     list.appendChild(item);
   });
   bindVariableReordering();
+  renderVariableTrash();
+}
+
+function renderVariableTrash() {
+  const list = $("variable-trash-list");
+  list.innerHTML = "";
+  state.projectItemTrash.variables.forEach((variable) => {
+    const item = document.createElement("div");
+    item.className = "trash-item";
+    item.innerHTML = `
+      <div class="card-main">
+        <strong>${variable.name}</strong>
+        <p class="muted">${variable.kind === "independent" ? "自变量" : "因变量"} · ${variable.value_type}</p>
+      </div>
+      <div class="card-actions">
+        <button type="button" class="quiet-btn">还原</button>
+      </div>
+    `;
+    item.querySelector("button").onclick = () => restoreVariable(variable.id);
+    list.appendChild(item);
+  });
 }
 
 function bindVariableReordering() {
   document.querySelectorAll(".variable-item .drag-handle").forEach((handle) => {
     handle.onpointerdown = startVariableDrag;
   });
+}
+
+function bindProjectReordering() {
+  document.querySelectorAll(".project-card .project-drag-handle").forEach((handle) => {
+    handle.onpointerdown = startProjectDrag;
+  });
+}
+
+function startProjectDrag(event) {
+  const item = event.currentTarget.closest(".project-card");
+  if (!item) return;
+  const rect = item.getBoundingClientRect();
+  projectDragState.pointerId = event.pointerId;
+  projectDragState.item = item;
+  projectDragState.handle = event.currentTarget;
+  projectDragState.offsetX = event.clientX - rect.left;
+  projectDragState.offsetY = event.clientY - rect.top;
+  projectDragState.startX = event.clientX;
+  projectDragState.startY = event.clientY;
+  projectDragState.moved = false;
+  projectDragState.placeholder = createProjectPlaceholder(item, rect);
+  item.after(projectDragState.placeholder);
+  projectDragState.ghost = createProjectGhost(item, rect);
+  updateProjectGhostPosition(event.clientX, event.clientY);
+  event.currentTarget.setPointerCapture(event.pointerId);
+  event.currentTarget.onpointermove = moveProjectDrag;
+  event.currentTarget.onpointerup = endProjectDrag;
+  event.currentTarget.onpointercancel = endProjectDrag;
+  event.preventDefault();
+}
+
+function moveProjectDrag(event) {
+  if (!projectDragState.item || projectDragState.pointerId !== event.pointerId) return;
+  if (!projectDragState.moved) {
+    const distance = Math.hypot(event.clientX - projectDragState.startX, event.clientY - projectDragState.startY);
+    if (distance < 6) return;
+    projectDragState.moved = true;
+    projectDragState.item.classList.add("drag-origin");
+    projectDragState.ghost.classList.add("active");
+    projectDragState.placeholder.classList.add("active");
+  }
+  updateProjectGhostPosition(event.clientX, event.clientY);
+  maybeAutoScrollVariables(event.clientY);
+  const target = findClosestProjectTarget(event.clientX, event.clientY);
+  if (!target) return;
+  const beforeTarget = shouldPlaceBeforeTarget(target, event.clientX, event.clientY);
+  const anchor = beforeTarget ? target : target.nextSibling;
+  if (anchor !== projectDragState.placeholder) {
+    $("project-list").insertBefore(projectDragState.placeholder, anchor);
+  }
+}
+
+async function endProjectDrag(event) {
+  if (!projectDragState.item || projectDragState.pointerId !== event.pointerId) return;
+  event.currentTarget.releasePointerCapture(event.pointerId);
+  event.currentTarget.onpointermove = null;
+  event.currentTarget.onpointerup = null;
+  event.currentTarget.onpointercancel = null;
+  const moved = projectDragState.moved;
+  const item = projectDragState.item;
+  if (moved && projectDragState.placeholder) {
+    projectDragState.placeholder.replaceWith(item);
+  }
+  item.classList.remove("drag-origin");
+  projectDragState.ghost?.remove();
+  projectDragState.placeholder?.remove();
+  projectDragState.pointerId = null;
+  projectDragState.item = null;
+  projectDragState.handle = null;
+  projectDragState.placeholder = null;
+  projectDragState.ghost = null;
+  projectDragState.moved = false;
+  if (!moved) return;
+  await persistProjectOrder();
+}
+
+function createProjectPlaceholder(item, rect) {
+  const placeholder = document.createElement("div");
+  placeholder.className = `${item.className} drag-placeholder`;
+  placeholder.style.height = `${rect.height}px`;
+  return placeholder;
+}
+
+function createProjectGhost(item, rect) {
+  const ghost = item.cloneNode(true);
+  ghost.classList.add("drag-ghost");
+  ghost.style.width = `${rect.width}px`;
+  ghost.style.height = `${rect.height}px`;
+  document.body.appendChild(ghost);
+  return ghost;
+}
+
+function updateProjectGhostPosition(clientX, clientY) {
+  if (!projectDragState.ghost) return;
+  projectDragState.ghost.style.left = `${clientX - projectDragState.offsetX}px`;
+  projectDragState.ghost.style.top = `${clientY - projectDragState.offsetY}px`;
+}
+
+function findClosestProjectTarget(clientX, clientY) {
+  const items = Array.from(document.querySelectorAll("#project-list .project-card")).filter(
+    (item) => item !== projectDragState.item && item !== projectDragState.placeholder
+  );
+  if (!items.length) return null;
+  let closest = items[0];
+  let minDistance = Number.POSITIVE_INFINITY;
+  items.forEach((item) => {
+    const rect = item.getBoundingClientRect();
+    const centerX = rect.left + rect.width / 2;
+    const centerY = rect.top + rect.height / 2;
+    const distance = Math.hypot(clientX - centerX, clientY - centerY);
+    if (distance < minDistance) {
+      minDistance = distance;
+      closest = item;
+    }
+  });
+  return closest;
+}
+
+async function persistProjectOrder() {
+  const orderedIds = Array.from(document.querySelectorAll("#project-list .project-card")).map((item) =>
+    Number(item.dataset.projectId)
+  );
+  try {
+    await api("/api/projects/reorder", {
+      method: "PUT",
+      body: JSON.stringify({ project_ids: orderedIds }),
+    });
+    await loadProjects();
+    showToast("课题顺序已更新");
+  } catch (error) {
+    showToast(error.message, "error");
+    await loadProjects();
+  }
 }
 
 function startVariableDrag(event) {
@@ -335,13 +542,47 @@ function renderRecords() {
   state.projectDetail.records
     .filter((record) => !keyword || `${record.display_name} ${record.updated_at}`.toLowerCase().includes(keyword))
     .forEach((record) => {
-    const item = document.createElement("button");
+    const item = document.createElement("div");
     item.className = `record-item ${record.id === state.selectedRecordId ? "active" : ""}`;
-    item.innerHTML = `<strong>${record.display_name}</strong><p class="muted">${record.updated_at}</p><span class="record-item-hint">打开记录</span>`;
-    item.onclick = () => selectRecord(record.id);
+    item.innerHTML = `
+      <div class="card-main">
+        <strong>${record.display_name}</strong>
+        <p class="muted">${record.updated_at}</p>
+        <span class="record-item-hint">打开记录</span>
+      </div>
+      <div class="card-actions">
+        <button type="button" class="quiet-btn delete-record-btn">删除</button>
+      </div>
+    `;
+    item.onclick = (event) => {
+      if (event.target.closest(".card-actions")) return;
+      selectRecord(record.id);
+    };
+    item.querySelector(".delete-record-btn").onclick = () => deleteRecord(record.id);
     list.appendChild(item);
     });
+  renderRecordTrash();
   renderRecordEditor();
+}
+
+function renderRecordTrash() {
+  const list = $("record-trash-list");
+  list.innerHTML = "";
+  state.projectItemTrash.records.forEach((record) => {
+    const item = document.createElement("div");
+    item.className = "trash-item";
+    item.innerHTML = `
+      <div class="card-main">
+        <strong>${record.display_name}</strong>
+        <p class="muted">${record.deleted_at || "已删除"}</p>
+      </div>
+      <div class="card-actions">
+        <button type="button" class="quiet-btn">还原</button>
+      </div>
+    `;
+    item.querySelector("button").onclick = () => restoreRecord(record.id);
+    list.appendChild(item);
+  });
 }
 
 function buildValueRow(value) {
@@ -537,6 +778,7 @@ function renderChart(scatter, curve) {
 async function refreshSelectedProject() {
   if (!state.selectedProjectId) return;
   state.projectDetail = await api(`/api/projects/${state.selectedProjectId}`);
+  state.projectItemTrash = await api(`/api/projects/${state.selectedProjectId}/trash`);
   if (state.recordDetail) {
     const stillExists = state.projectDetail.records.find((item) => item.id === state.selectedRecordId);
     if (!stillExists) {
@@ -550,6 +792,7 @@ async function refreshSelectedProject() {
 
 async function loadProjects() {
   state.projects = await api("/api/projects");
+  state.projectTrash = await api("/api/trash/projects");
   renderProjects();
 }
 
@@ -569,6 +812,7 @@ async function selectProject(projectId) {
 function backToProjects() {
   state.selectedProjectId = null;
   state.projectDetail = null;
+  state.projectItemTrash = { variables: [], records: [] };
   state.selectedRecordId = null;
   state.recordDetail = null;
   state.previewRecordDetail = null;
@@ -576,6 +820,76 @@ function backToProjects() {
   state.recordNameDirty = false;
   setView();
   renderProjects();
+}
+
+async function deleteProject(projectId) {
+  try {
+    await api(`/api/projects/${projectId}`, { method: "DELETE" });
+    if (state.selectedProjectId === projectId) backToProjects();
+    await loadProjects();
+    showToast("课题已移入垃圾箱");
+  } catch (error) {
+    showToast(error.message, "error");
+  }
+}
+
+async function restoreProject(projectId) {
+  try {
+    await api(`/api/trash/projects/${projectId}/restore`, { method: "POST" });
+    await loadProjects();
+    showToast("课题已还原");
+  } catch (error) {
+    showToast(error.message, "error");
+  }
+}
+
+async function deleteVariable(variableId) {
+  try {
+    await api(`/api/projects/${state.selectedProjectId}/variables/${variableId}`, { method: "DELETE" });
+    await refreshSelectedProject();
+    if (state.selectedRecordId) {
+      state.recordDetail = await api(`/api/projects/${state.selectedProjectId}/records/${state.selectedRecordId}`);
+    }
+    renderProjectDetail();
+    showToast("变量已移入垃圾箱");
+  } catch (error) {
+    showToast(error.message, "error");
+  }
+}
+
+async function restoreVariable(variableId) {
+  try {
+    await api(`/api/projects/${state.selectedProjectId}/trash/variables/${variableId}/restore`, { method: "POST" });
+    await refreshSelectedProject();
+    showToast("变量已还原");
+  } catch (error) {
+    showToast(error.message, "error");
+  }
+}
+
+async function deleteRecord(recordId) {
+  try {
+    await api(`/api/projects/${state.selectedProjectId}/records/${recordId}`, { method: "DELETE" });
+    if (state.selectedRecordId === recordId) {
+      state.selectedRecordId = null;
+      state.recordDetail = null;
+      state.previewRecordDetail = null;
+    }
+    await refreshSelectedProject();
+    showToast("记录已移入垃圾箱");
+  } catch (error) {
+    showToast(error.message, "error");
+  }
+}
+
+async function restoreRecord(recordId) {
+  try {
+    await api(`/api/projects/${state.selectedProjectId}/trash/records/${recordId}/restore`, { method: "POST" });
+    await refreshSelectedProject();
+    showToast("记录已还原");
+  } catch (error) {
+    showToast(error.message, "error");
+  }
 }
 
 async function selectRecord(recordId) {

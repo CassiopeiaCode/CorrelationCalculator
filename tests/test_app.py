@@ -220,6 +220,66 @@ class AppTests(unittest.TestCase):
         self.assertEqual([item["id"] for item in correlation["independents"]], [v3["id"], v1["id"]])
         self.assertEqual([item["id"] for item in correlation["dependents"]], [v2["id"]])
 
+    def test_project_reorder_and_restore_from_trash(self):
+        self.login()
+        p1 = self.client.post("/api/projects", json={"name": "p1", "description": ""}).json()
+        p2 = self.client.post("/api/projects", json={"name": "p2", "description": ""}).json()
+        p3 = self.client.post("/api/projects", json={"name": "p3", "description": ""}).json()
+
+        reorder = self.client.put("/api/projects/reorder", json={"project_ids": [p3["id"], p1["id"], p2["id"]]})
+        self.assertEqual(reorder.status_code, 200)
+        active_projects = self.client.get("/api/projects").json()
+        self.assertEqual([item["id"] for item in active_projects], [p3["id"], p1["id"], p2["id"]])
+
+        delete_response = self.client.delete(f"/api/projects/{p1['id']}")
+        self.assertEqual(delete_response.status_code, 200)
+        active_projects = self.client.get("/api/projects").json()
+        self.assertEqual([item["id"] for item in active_projects], [p3["id"], p2["id"]])
+        trash_projects = self.client.get("/api/trash/projects").json()
+        self.assertEqual([item["id"] for item in trash_projects], [p1["id"]])
+
+        restore_response = self.client.post(f"/api/trash/projects/{p1['id']}/restore")
+        self.assertEqual(restore_response.status_code, 200)
+        active_projects = self.client.get("/api/projects").json()
+        self.assertEqual([item["id"] for item in active_projects], [p3["id"], p2["id"], p1["id"]])
+
+    def test_variable_and_record_soft_delete_and_restore(self):
+        self.login()
+        project = self.client.post("/api/projects", json={"name": "trash-items", "description": ""}).json()
+        project_id = project["id"]
+        variable = self.client.post(
+            f"/api/projects/{project_id}/variables",
+            json={"name": "temp", "kind": "independent", "value_type": "float"},
+        ).json()
+        kept_variable = self.client.post(
+            f"/api/projects/{project_id}/variables",
+            json={"name": "kept", "kind": "dependent", "value_type": "float"},
+        ).json()
+        record = self.client.post(f"/api/projects/{project_id}/records", json={"display_name": "r1"}).json()
+        kept_record = self.client.post(f"/api/projects/{project_id}/records", json={"display_name": "r2"}).json()
+
+        delete_variable = self.client.delete(f"/api/projects/{project_id}/variables/{variable['id']}")
+        delete_record = self.client.delete(f"/api/projects/{project_id}/records/{record['id']}")
+        self.assertEqual(delete_variable.status_code, 200)
+        self.assertEqual(delete_record.status_code, 200)
+
+        detail = self.client.get(f"/api/projects/{project_id}").json()
+        self.assertEqual([item["id"] for item in detail["variables"]], [kept_variable["id"]])
+        self.assertEqual([item["id"] for item in detail["records"]], [kept_record["id"]])
+
+        trash = self.client.get(f"/api/projects/{project_id}/trash").json()
+        self.assertEqual([item["id"] for item in trash["variables"]], [variable["id"]])
+        self.assertEqual([item["id"] for item in trash["records"]], [record["id"]])
+
+        restore_variable = self.client.post(f"/api/projects/{project_id}/trash/variables/{variable['id']}/restore")
+        restore_record = self.client.post(f"/api/projects/{project_id}/trash/records/{record['id']}/restore")
+        self.assertEqual(restore_variable.status_code, 200)
+        self.assertEqual(restore_record.status_code, 200)
+
+        detail = self.client.get(f"/api/projects/{project_id}").json()
+        self.assertEqual([item["id"] for item in detail["variables"]], [kept_variable["id"], variable["id"]])
+        self.assertEqual([item["id"] for item in detail["records"]], [kept_record["id"], record["id"]])
+
 
 if __name__ == "__main__":
     unittest.main()

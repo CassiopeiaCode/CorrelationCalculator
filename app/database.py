@@ -17,6 +17,8 @@ CREATE TABLE IF NOT EXISTS projects (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL UNIQUE,
     description TEXT NOT NULL DEFAULT '',
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    deleted_at TEXT DEFAULT NULL,
     created_at TEXT NOT NULL
 );
 
@@ -27,6 +29,7 @@ CREATE TABLE IF NOT EXISTS variables (
     kind TEXT NOT NULL CHECK (kind IN ('independent', 'dependent')),
     value_type TEXT NOT NULL CHECK (value_type IN ('float', 'bool')),
     sort_order INTEGER NOT NULL DEFAULT 0,
+    deleted_at TEXT DEFAULT NULL,
     created_at TEXT NOT NULL,
     UNIQUE(project_id, name),
     FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE
@@ -36,6 +39,7 @@ CREATE TABLE IF NOT EXISTS records (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     project_id INTEGER NOT NULL,
     display_name TEXT NOT NULL,
+    deleted_at TEXT DEFAULT NULL,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE
@@ -65,9 +69,26 @@ def ensure_database() -> None:
     db_path.parent.mkdir(parents=True, exist_ok=True)
     with sqlite3.connect(db_path) as conn:
         conn.executescript(SCHEMA)
+        project_columns = {row[1] for row in conn.execute("PRAGMA table_info(projects)").fetchall()}
+        if "sort_order" not in project_columns:
+            conn.execute("ALTER TABLE projects ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0")
+        if "deleted_at" not in project_columns:
+            conn.execute("ALTER TABLE projects ADD COLUMN deleted_at TEXT DEFAULT NULL")
+
         columns = {row[1] for row in conn.execute("PRAGMA table_info(variables)").fetchall()}
         if "sort_order" not in columns:
             conn.execute("ALTER TABLE variables ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0")
+        if "deleted_at" not in columns:
+            conn.execute("ALTER TABLE variables ADD COLUMN deleted_at TEXT DEFAULT NULL")
+
+        record_columns = {row[1] for row in conn.execute("PRAGMA table_info(records)").fetchall()}
+        if "deleted_at" not in record_columns:
+            conn.execute("ALTER TABLE records ADD COLUMN deleted_at TEXT DEFAULT NULL")
+
+        ordered_projects = conn.execute("SELECT id FROM projects ORDER BY created_at, id").fetchall()
+        for index, row in enumerate(ordered_projects, start=1):
+            conn.execute("UPDATE projects SET sort_order = ? WHERE id = ? AND sort_order = 0", (index, row[0]))
+
         ordered_rows = conn.execute(
             "SELECT id, project_id FROM variables ORDER BY project_id, kind, id"
         ).fetchall()
