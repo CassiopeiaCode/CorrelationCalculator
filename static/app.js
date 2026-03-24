@@ -12,6 +12,19 @@ const state = {
   recordNameDirty: false,
 };
 
+const dragState = {
+  pointerId: null,
+  item: null,
+  handle: null,
+  placeholder: null,
+  ghost: null,
+  offsetX: 0,
+  offsetY: 0,
+  startX: 0,
+  startY: 0,
+  moved: false,
+};
+
 const $ = (id) => document.getElementById(id);
 const PASSWORD_STORAGE_KEY = "daily-admin-password";
 
@@ -110,20 +123,24 @@ function renderVariables() {
   state.projectDetail.variables.forEach((variable) => {
     const item = document.createElement("div");
     item.className = "variable-item";
+    item.dataset.variableId = String(variable.id);
     item.innerHTML = `
       <div class="section-header">
         <div>
           <strong>${variable.name}</strong>
           <p class="muted">${variable.kind === "independent" ? "自变量" : "因变量"} · ${variable.value_type}</p>
         </div>
-        <button type="button" class="quiet-btn">改名</button>
+        <div class="variable-item-actions">
+          <button type="button" class="drag-handle" aria-label="拖动排序">拖动</button>
+          <button type="button" class="quiet-btn">改名</button>
+        </div>
       </div>
     `;
-    item.querySelector("button").onclick = async () => {
+    item.querySelector(".quiet-btn").onclick = async () => {
       const next = window.prompt("输入新的变量名", variable.name);
       if (!next || next === variable.name) return;
       try {
-        const btn = item.querySelector("button");
+        const btn = item.querySelector(".quiet-btn");
         const originalText = btn.textContent;
         btn.textContent = "保存中...";
         btn.disabled = true;
@@ -139,7 +156,7 @@ function renderVariables() {
         await refreshSelectedProject();
         showToast("变量名称已更新");
       } catch (error) {
-        const btn = item.querySelector("button");
+        const btn = item.querySelector(".quiet-btn");
         btn.textContent = "重试";
         btn.disabled = false;
         showToast(error.message, 'error');
@@ -147,6 +164,168 @@ function renderVariables() {
     };
     list.appendChild(item);
   });
+  bindVariableReordering();
+}
+
+function bindVariableReordering() {
+  document.querySelectorAll(".variable-item .drag-handle").forEach((handle) => {
+    handle.onpointerdown = startVariableDrag;
+  });
+}
+
+function startVariableDrag(event) {
+  const item = event.currentTarget.closest(".variable-item");
+  if (!item) return;
+  const rect = item.getBoundingClientRect();
+  dragState.pointerId = event.pointerId;
+  dragState.item = item;
+  dragState.handle = event.currentTarget;
+  dragState.offsetX = event.clientX - rect.left;
+  dragState.offsetY = event.clientY - rect.top;
+  dragState.startX = event.clientX;
+  dragState.startY = event.clientY;
+  dragState.moved = false;
+  dragState.placeholder = createVariablePlaceholder(item, rect);
+  item.after(dragState.placeholder);
+  dragState.ghost = createVariableGhost(item, rect);
+  updateVariableGhostPosition(event.clientX, event.clientY);
+  event.currentTarget.setPointerCapture(event.pointerId);
+  event.currentTarget.onpointermove = moveVariableDrag;
+  event.currentTarget.onpointerup = endVariableDrag;
+  event.currentTarget.onpointercancel = endVariableDrag;
+  event.preventDefault();
+}
+
+function moveVariableDrag(event) {
+  if (!dragState.item || dragState.pointerId !== event.pointerId) return;
+  if (!dragState.moved) {
+    const distance = Math.hypot(event.clientX - dragState.startX, event.clientY - dragState.startY);
+    if (distance < 6) return;
+    dragState.moved = true;
+    dragState.item.classList.add("drag-origin");
+    dragState.ghost.classList.add("active");
+    dragState.placeholder.classList.add("active");
+  }
+  updateVariableGhostPosition(event.clientX, event.clientY);
+  maybeAutoScrollVariables(event.clientY);
+  const target = findClosestVariableTarget(event.clientX, event.clientY);
+  if (!target || target === dragState.placeholder) return;
+  const beforeTarget = shouldPlaceBeforeTarget(target, event.clientX, event.clientY);
+  const anchor = beforeTarget ? target : target.nextSibling;
+  if (anchor !== dragState.placeholder) {
+    $("variable-list").insertBefore(dragState.placeholder, anchor);
+  }
+}
+
+async function endVariableDrag(event) {
+  if (!dragState.item || dragState.pointerId !== event.pointerId) return;
+  event.currentTarget.releasePointerCapture(event.pointerId);
+  event.currentTarget.onpointermove = null;
+  event.currentTarget.onpointerup = null;
+  event.currentTarget.onpointercancel = null;
+  const moved = dragState.moved;
+  const item = dragState.item;
+  const placeholder = dragState.placeholder;
+  if (moved && placeholder) {
+    placeholder.replaceWith(item);
+  }
+  item.classList.remove("drag-origin");
+  dragState.ghost?.remove();
+  dragState.placeholder?.remove();
+  dragState.pointerId = null;
+  dragState.item = null;
+  dragState.handle = null;
+  dragState.placeholder = null;
+  dragState.ghost = null;
+  dragState.offsetX = 0;
+  dragState.offsetY = 0;
+  dragState.startX = 0;
+  dragState.startY = 0;
+  dragState.moved = false;
+  if (!moved) return;
+  await persistVariableOrder();
+}
+
+function createVariablePlaceholder(item, rect) {
+  const placeholder = document.createElement("div");
+  placeholder.className = `${item.className} drag-placeholder`;
+  placeholder.style.height = `${rect.height}px`;
+  return placeholder;
+}
+
+function createVariableGhost(item, rect) {
+  const ghost = item.cloneNode(true);
+  ghost.classList.add("drag-ghost");
+  ghost.style.width = `${rect.width}px`;
+  ghost.style.height = `${rect.height}px`;
+  document.body.appendChild(ghost);
+  return ghost;
+}
+
+function updateVariableGhostPosition(clientX, clientY) {
+  if (!dragState.ghost) return;
+  dragState.ghost.style.left = `${clientX - dragState.offsetX}px`;
+  dragState.ghost.style.top = `${clientY - dragState.offsetY}px`;
+}
+
+function findClosestVariableTarget(clientX, clientY) {
+  const items = Array.from(document.querySelectorAll("#variable-list .variable-item")).filter(
+    (item) => item !== dragState.item && item !== dragState.placeholder
+  );
+  if (!items.length) return null;
+  let closest = items[0];
+  let minDistance = Number.POSITIVE_INFINITY;
+  items.forEach((item) => {
+    const rect = item.getBoundingClientRect();
+    const centerX = rect.left + rect.width / 2;
+    const centerY = rect.top + rect.height / 2;
+    const distance = Math.hypot(clientX - centerX, clientY - centerY);
+    if (distance < minDistance) {
+      minDistance = distance;
+      closest = item;
+    }
+  });
+  return closest;
+}
+
+function shouldPlaceBeforeTarget(target, clientX, clientY) {
+  const rect = target.getBoundingClientRect();
+  const dx = clientX - (rect.left + rect.width / 2);
+  const dy = clientY - (rect.top + rect.height / 2);
+  if (Math.abs(dx) > Math.abs(dy)) return dx < 0;
+  return dy < 0;
+}
+
+function maybeAutoScrollVariables(clientY) {
+  const scrollingElement = document.scrollingElement;
+  if (!scrollingElement) return;
+  const threshold = 100;
+  if (clientY < threshold) {
+    scrollingElement.scrollTop -= 18;
+  } else if (window.innerHeight - clientY < threshold) {
+    scrollingElement.scrollTop += 18;
+  }
+}
+
+async function persistVariableOrder() {
+  const orderedIds = Array.from(document.querySelectorAll("#variable-list .variable-item")).map((item) =>
+    Number(item.dataset.variableId)
+  );
+  try {
+    await api(`/api/projects/${state.selectedProjectId}/variables/reorder`, {
+      method: "PUT",
+      body: JSON.stringify({ variable_ids: orderedIds }),
+    });
+    await refreshSelectedProject();
+    if (state.selectedRecordId) {
+      state.recordDetail = await api(`/api/projects/${state.selectedProjectId}/records/${state.selectedRecordId}`);
+      renderRecordEditor();
+    }
+    showToast("变量顺序已更新");
+  } catch (error) {
+    showToast(error.message, "error");
+    await refreshSelectedProject();
+  }
 }
 
 function renderRecords() {

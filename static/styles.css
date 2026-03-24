@@ -284,6 +284,48 @@ h1, h2, h3, p { margin-top: 0; }
   height: 100%;
   min-height: 0;
   overflow: hidden;
+  position: relative;
+}
+.variable-item-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.drag-handle {
+  background: rgba(201, 92, 43, 0.08);
+  color: #8c3f1d;
+  border: 1px solid rgba(140, 63, 29, 0.22);
+  padding: 0.35rem 0.6rem;
+  border-radius: 12px;
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+}
+.drag-handle:active {
+  cursor: grabbing;
+}
+.variable-item.drag-origin {
+  opacity: 0.18;
+}
+.drag-placeholder {
+  border-style: dashed;
+  border-color: rgba(201, 92, 43, 0.4);
+  background: rgba(244, 214, 178, 0.22);
+  visibility: hidden;
+}
+.drag-placeholder.active {
+  visibility: visible;
+}
+.drag-ghost {
+  position: fixed;
+  z-index: 1200;
+  pointer-events: none;
+  opacity: 0;
+  transform: scale(0.98);
+  box-shadow: 0 22px 42px rgba(80, 46, 18, 0.24);
+}
+.drag-ghost.active {
+  opacity: 0.96;
 }
 @media (max-width: 720px) {
   .variable-grid {

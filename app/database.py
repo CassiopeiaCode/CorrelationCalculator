@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS variables (
     name TEXT NOT NULL,
     kind TEXT NOT NULL CHECK (kind IN ('independent', 'dependent')),
     value_type TEXT NOT NULL CHECK (value_type IN ('float', 'bool')),
+    sort_order INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
     UNIQUE(project_id, name),
     FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE
@@ -64,6 +65,24 @@ def ensure_database() -> None:
     db_path.parent.mkdir(parents=True, exist_ok=True)
     with sqlite3.connect(db_path) as conn:
         conn.executescript(SCHEMA)
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(variables)").fetchall()}
+        if "sort_order" not in columns:
+            conn.execute("ALTER TABLE variables ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0")
+        ordered_rows = conn.execute(
+            "SELECT id, project_id FROM variables ORDER BY project_id, kind, id"
+        ).fetchall()
+        current_project_id = None
+        current_sort_order = 0
+        for row in ordered_rows:
+            if row[1] != current_project_id:
+                current_project_id = row[1]
+                current_sort_order = 1
+            else:
+                current_sort_order += 1
+            conn.execute(
+                "UPDATE variables SET sort_order = ? WHERE id = ? AND sort_order = 0",
+                (current_sort_order, row[0]),
+            )
 
 
 @contextmanager

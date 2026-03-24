@@ -87,6 +87,10 @@ class VariableRename(BaseModel):
     name: str = Field(min_length=1, max_length=120)
 
 
+class VariableReorderPayload(BaseModel):
+    variable_ids: list[int]
+
+
 class RecordCreate(BaseModel):
     display_name: str | None = None
 
@@ -138,7 +142,7 @@ def fetch_project_detail(project_id: int) -> dict[str, Any]:
             raise HTTPException(status_code=404, detail="Project not found.")
 
         variable_rows = conn.execute(
-            "SELECT * FROM variables WHERE project_id = ? ORDER BY kind, id", (project_id,)
+            "SELECT * FROM variables WHERE project_id = ? ORDER BY sort_order, id", (project_id,)
         ).fetchall()
         record_rows = conn.execute(
             "SELECT * FROM records WHERE project_id = ? ORDER BY created_at DESC, id DESC", (project_id,)
@@ -152,6 +156,7 @@ def fetch_project_detail(project_id: int) -> dict[str, Any]:
                     "name": row["name"],
                     "kind": row["kind"],
                     "value_type": row["value_type"],
+                    "sort_order": row["sort_order"],
                     "created_at": row["created_at"],
                 }
                 for row in variable_rows
@@ -183,7 +188,7 @@ def fetch_record_detail(project_id: int, record_id: int) -> dict[str, Any]:
             LEFT JOIN record_values rv
                 ON rv.variable_id = v.id AND rv.record_id = ?
             WHERE v.project_id = ?
-            ORDER BY v.kind, v.id
+            ORDER BY v.sort_order, v.id
             """,
             (record_id, project_id),
         ).fetchall()
@@ -316,12 +321,16 @@ def create_variable(project_id: int, payload: VariableCreate, _: None = Depends(
     fetch_project_or_404(project_id)
     try:
         with get_connection() as conn:
+            next_sort_order = conn.execute(
+                "SELECT COALESCE(MAX(sort_order), 0) + 1 FROM variables WHERE project_id = ?",
+                (project_id,),
+            ).fetchone()[0]
             cursor = conn.execute(
                 """
-                INSERT INTO variables (project_id, name, kind, value_type, created_at)
-                VALUES (?, ?, ?, ?, ?)
+                INSERT INTO variables (project_id, name, kind, value_type, sort_order, created_at)
+                VALUES (?, ?, ?, ?, ?, ?)
                 """,
-                (project_id, payload.name.strip(), payload.kind, payload.value_type, now_text()),
+                (project_id, payload.name.strip(), payload.kind, payload.value_type, next_sort_order, now_text()),
             )
             variable_id = cursor.lastrowid
             row = conn.execute("SELECT * FROM variables WHERE id = ?", (variable_id,)).fetchone()
@@ -330,6 +339,23 @@ def create_variable(project_id: int, payload: VariableCreate, _: None = Depends(
         if "UNIQUE constraint failed" in str(exc):
             raise HTTPException(status_code=400, detail="Variable name already exists in this project.") from exc
         raise
+
+
+@app.put("/api/projects/{project_id}/variables/reorder")
+def reorder_variables(
+    project_id: int, payload: VariableReorderPayload, _: None = Depends(require_auth)
+) -> dict[str, bool]:
+    detail = fetch_project_detail(project_id)
+    existing_ids = [item["id"] for item in detail["variables"]]
+    if sorted(payload.variable_ids) != sorted(existing_ids):
+        raise HTTPException(status_code=400, detail="Variable order payload does not match project variables.")
+    with get_connection() as conn:
+        for sort_order, variable_id in enumerate(payload.variable_ids, start=1):
+            conn.execute(
+                "UPDATE variables SET sort_order = ? WHERE id = ? AND project_id = ?",
+                (sort_order, variable_id, project_id),
+            )
+    return {"ok": True}
 
 
 @app.put("/api/projects/{project_id}/variables/{variable_id}")

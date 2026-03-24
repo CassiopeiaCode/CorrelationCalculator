@@ -177,6 +177,49 @@ class AppTests(unittest.TestCase):
         )
         self.assertEqual(fit.status_code, 400)
 
+    def test_variable_reorder_updates_project_record_and_insight_order(self):
+        self.login()
+        project = self.client.post("/api/projects", json={"name": "reorder", "description": ""}).json()
+        project_id = project["id"]
+        v1 = self.client.post(
+            f"/api/projects/{project_id}/variables",
+            json={"name": "x1", "kind": "independent", "value_type": "float"},
+        ).json()
+        v2 = self.client.post(
+            f"/api/projects/{project_id}/variables",
+            json={"name": "y1", "kind": "dependent", "value_type": "float"},
+        ).json()
+        v3 = self.client.post(
+            f"/api/projects/{project_id}/variables",
+            json={"name": "x2", "kind": "independent", "value_type": "float"},
+        ).json()
+        record = self.client.post(f"/api/projects/{project_id}/records", json={}).json()
+        self.client.put(
+            f"/api/projects/{project_id}/records/{record['id']}/values",
+            json={
+                "values": [
+                    {"variable_id": v1["id"], "value_text": "1", "is_null": False},
+                    {"variable_id": v2["id"], "value_text": "2", "is_null": False},
+                    {"variable_id": v3["id"], "value_text": "3", "is_null": False},
+                ]
+            },
+        )
+        response = self.client.put(
+            f"/api/projects/{project_id}/variables/reorder",
+            json={"variable_ids": [v3["id"], v2["id"], v1["id"]]},
+        )
+        self.assertEqual(response.status_code, 200)
+
+        project_detail = self.client.get(f"/api/projects/{project_id}").json()
+        self.assertEqual([item["id"] for item in project_detail["variables"]], [v3["id"], v2["id"], v1["id"]])
+
+        record_detail = self.client.get(f"/api/projects/{project_id}/records/{record['id']}").json()
+        self.assertEqual([item["variable_id"] for item in record_detail["values"]], [v3["id"], v2["id"], v1["id"]])
+
+        correlation = self.client.get(f"/api/projects/{project_id}/insights/correlation").json()
+        self.assertEqual([item["id"] for item in correlation["independents"]], [v3["id"], v1["id"]])
+        self.assertEqual([item["id"] for item in correlation["dependents"]], [v2["id"]])
+
 
 if __name__ == "__main__":
     unittest.main()
