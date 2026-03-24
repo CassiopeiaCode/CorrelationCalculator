@@ -19,10 +19,12 @@ uv sync
 ## 运行
 
 ```powershell
-uv run uvicorn app.main:app --reload
+uv run python -m app
 ```
 
 默认访问 `http://127.0.0.1:8000`。
+
+`HOST` 和 `PORT` 由 `.env` 控制。
 
 ## 测试
 
@@ -37,3 +39,5 @@ uv run python -m unittest discover -s tests -v
 - `DAILY_APP_PASSWORD`：登录密码，默认 `admin123`
 - `DAILY_APP_SECRET`：Session 签名密钥，默认 `dev-secret`
 - `DAILY_APP_DB`：SQLite 文件路径，默认 `data/app.db`
+- `DAILY_APP_HOST`：监听地址，默认 `127.0.0.1`
+- `DAILY_APP_PORT`：监听端口，默认 `8000`

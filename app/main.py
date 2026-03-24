@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
+import uvicorn
 from fastapi import Depends, FastAPI, HTTPException, Request, status
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -31,6 +32,18 @@ UTC_PLUS_8 = timezone(timedelta(hours=8))
 
 def get_app_password() -> str:
     return os.getenv("DAILY_APP_PASSWORD", "admin123")
+
+
+def get_app_host() -> str:
+    return os.getenv("DAILY_APP_HOST", "127.0.0.1")
+
+
+def get_app_port() -> int:
+    raw_port = os.getenv("DAILY_APP_PORT", "8000")
+    try:
+        return int(raw_port)
+    except ValueError as exc:
+        raise ValueError("DAILY_APP_PORT must be an integer.") from exc
 
 
 @asynccontextmanager
@@ -456,3 +469,11 @@ def fit_insight(
         "curve": fit.curve,
         "predicted_y": fit.predicted_y,
     }
+
+
+def run() -> None:
+    uvicorn.run("app.main:app", host=get_app_host(), port=get_app_port(), reload=True)
+
+
+if __name__ == "__main__":
+    run()
