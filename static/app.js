@@ -5,8 +5,11 @@ const state = {
   projectDetail: null,
   selectedRecordId: null,
   recordDetail: null,
+  previewRecordDetail: null,
   activeTab: "records",
   editingProject: false,
+  sidebarCollapsed: false,
+  recordSearch: "",
 };
 
 const $ = (id) => document.getElementById(id);
@@ -35,6 +38,8 @@ function setView() {
   $("dashboard-view").classList.toggle("hidden", !state.session.authenticated);
   $("empty-state").classList.toggle("hidden", !!state.projectDetail);
   $("project-view").classList.toggle("hidden", !state.projectDetail);
+  $("sidebar").classList.toggle("collapsed", state.sidebarCollapsed);
+  $("toggle-sidebar-btn").textContent = state.sidebarCollapsed ? "展开课题栏" : "收起课题栏";
 }
 
 function renderProjects() {
@@ -94,30 +99,30 @@ function renderVariables() {
     };
     list.appendChild(item);
   });
+  const details = $("variable-panel");
+  if (details && state.projectDetail.variables.length > 0) {
+    details.open = false;
+  }
 }
 
 function renderRecords() {
   const list = $("record-list");
   list.innerHTML = "";
   $("save-current-record-btn").classList.toggle("hidden", !state.selectedRecordId);
-  state.projectDetail.records.forEach((record) => {
+  const keyword = state.recordSearch.trim().toLowerCase();
+  state.projectDetail.records
+    .filter((record) => !keyword || `${record.display_name} ${record.updated_at}`.toLowerCase().includes(keyword))
+    .forEach((record) => {
     const item = document.createElement("button");
     item.className = `record-item ${record.id === state.selectedRecordId ? "active" : ""}`;
     item.innerHTML = `<strong>${record.display_name}</strong><p class="muted">${record.updated_at}</p><span class="record-item-hint">打开记录</span>`;
     item.onclick = () => selectRecord(record.id);
     list.appendChild(item);
-  });
+    });
   renderRecordEditor();
 }
 
-function renderRecordEditor() {
-  const editor = $("record-editor");
-  if (!state.recordDetail) {
-    editor.innerHTML = `<p class="muted">选择记录后开始编辑。</p>`;
-    return;
-  }
-
-  const rows = state.recordDetail.values.map((value) => {
+function buildValueRow(value) {
     const inputHtml = value.value_type === "bool"
       ? `
         <select class="bool-select" data-variable-id="${value.variable_id}">
@@ -128,21 +133,54 @@ function renderRecordEditor() {
       `
       : `
         <div class="float-input-wrap">
-          <input type="text" inputmode="decimal" data-variable-id="${value.variable_id}" value="${value.display_value || ""}" placeholder="输入数值或算式，如 3+5/6" />
+          <input class="numeric-input" type="text" inputmode="decimal" data-variable-id="${value.variable_id}" value="${value.display_value || ""}" placeholder="输入数值或算式，如 3+5/6" />
           <span class="value-state ${value.is_null ? "is-empty" : "is-filled"}">${value.is_null ? "空值" : "已填写"}</span>
         </div>
       `;
-    return `
-      <div class="value-row">
-        <div class="value-meta">
-          <strong>${value.name}</strong>
-          <span class="badge">${value.kind === "independent" ? "自" : "因"} / ${value.value_type}</span>
-        </div>
-        ${inputHtml}
-        <button type="button" class="quiet-btn clear-btn" data-variable-id="${value.variable_id}">设为空</button>
+  return `
+    <div class="value-row">
+      <div class="value-meta">
+        <strong>${value.name}</strong>
+        <span class="badge">${value.kind === "independent" ? "自" : "因"} / ${value.value_type}</span>
       </div>
-    `;
-  }).join("");
+      ${inputHtml}
+      <button type="button" class="quiet-btn clear-btn" data-variable-id="${value.variable_id}">设为空</button>
+    </div>
+  `;
+}
+
+function renderPreviousRecordPreview() {
+  if (!state.previewRecordDetail) return "";
+  const values = state.previewRecordDetail.values
+    .filter((item) => !item.is_null)
+    .slice(0, 4)
+    .map((item) => `<li><span>${item.name}</span><strong class="numeric-value">${item.display_value || item.value_text}</strong></li>`)
+    .join("");
+  if (!values) return "";
+  return `
+    <div class="preview-card">
+      <p class="section-kicker">Previous</p>
+      <strong>${state.previewRecordDetail.display_name}</strong>
+      <ul class="preview-list">${values}</ul>
+    </div>
+  `;
+}
+
+function renderRecordEditor() {
+  const editor = $("record-editor");
+  if (!state.recordDetail) {
+    editor.innerHTML = `<p class="muted">选择记录后开始编辑。</p>`;
+    return;
+  }
+
+  const independentRows = state.recordDetail.values
+    .filter((value) => value.kind === "independent")
+    .map(buildValueRow)
+    .join("");
+  const dependentRows = state.recordDetail.values
+    .filter((value) => value.kind === "dependent")
+    .map(buildValueRow)
+    .join("");
 
   editor.innerHTML = `
     <div class="header">
@@ -155,7 +193,23 @@ function renderRecordEditor() {
         <button id="rename-record-btn" type="button" class="quiet-btn">更新记录名</button>
       </details>
     </div>
-    <div class="value-grid">${rows}</div>
+    <div class="value-groups">
+      <section class="value-section">
+        <div class="value-section-title">
+          <h4>自变量 X</h4>
+          <p class="muted">输入你主动控制或观察到的条件。</p>
+        </div>
+        <div class="value-grid">${independentRows || '<p class="muted">还没有自变量。</p>'}</div>
+      </section>
+      <section class="value-section dependent-group">
+        <div class="value-section-title">
+          <h4>因变量 Y</h4>
+          <p class="muted">输入结果项，洞察页会优先分析这些值。</p>
+        </div>
+        <div class="value-grid">${dependentRows || '<p class="muted">还没有因变量。</p>'}</div>
+      </section>
+    </div>
+    ${renderPreviousRecordPreview()}
     <div class="editor-footer">
       <p class="muted">留空会保存为空值，FLOAT 支持算式，BOOL 统一按 0/1 存储。</p>
       <button id="save-record-btn" type="button">保存记录</button>
@@ -271,6 +325,11 @@ async function selectProject(projectId) {
 async function selectRecord(recordId) {
   state.selectedRecordId = recordId;
   state.recordDetail = await api(`/api/projects/${state.selectedProjectId}/records/${recordId}`);
+  const currentIndex = state.projectDetail.records.findIndex((item) => item.id === recordId);
+  const previous = currentIndex >= 0 ? state.projectDetail.records[currentIndex + 1] : null;
+  state.previewRecordDetail = previous
+    ? await api(`/api/projects/${state.selectedProjectId}/records/${previous.id}`)
+    : null;
   renderRecords();
 }
 
@@ -321,6 +380,12 @@ async function saveRecordValues() {
     state.recordDetail = await api(`/api/projects/${state.selectedProjectId}/records/${state.selectedRecordId}`);
     renderRecordEditor();
     await loadCorrelation();
+    $("save-feedback").textContent = "保存成功";
+    $("save-feedback").classList.remove("hidden");
+    window.clearTimeout(state.saveFeedbackTimer);
+    state.saveFeedbackTimer = window.setTimeout(() => {
+      $("save-feedback").classList.add("hidden");
+    }, 1600);
   } catch (error) {
     window.alert(error.message);
   }
@@ -408,6 +473,16 @@ function startEditProject() {
 function cancelEditProject() {
   state.editingProject = false;
   renderProjectDetail();
+}
+
+function toggleSidebar() {
+  state.sidebarCollapsed = !state.sidebarCollapsed;
+  setView();
+}
+
+function onRecordSearch(event) {
+  state.recordSearch = event.target.value;
+  renderRecords();
 }
 
 async function submitFit(event) {
@@ -516,6 +591,8 @@ $("new-record-btn").addEventListener("click", createRecord);
 $("save-current-record-btn").addEventListener("click", saveRecordValues);
 $("edit-project-btn").addEventListener("click", startEditProject);
 $("cancel-edit-project-btn").addEventListener("click", cancelEditProject);
+$("toggle-sidebar-btn").addEventListener("click", toggleSidebar);
+$("record-search").addEventListener("input", onRecordSearch);
 $("logout-btn").addEventListener("click", logout);
 
 bindTabs();

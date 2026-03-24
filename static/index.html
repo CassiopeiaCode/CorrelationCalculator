@@ -29,15 +29,18 @@
 
       <section id="dashboard-view" class="hidden">
         <header class="topbar">
-          <div>
+          <div class="topbar-title">
             <p class="eyebrow">Daily Workspace</p>
             <h1>课题追踪与洞察</h1>
           </div>
-          <button id="logout-btn" class="ghost">退出登录</button>
+          <div class="action-cluster">
+            <button id="toggle-sidebar-btn" class="ghost">收起课题栏</button>
+            <button id="logout-btn" class="ghost">退出登录</button>
+          </div>
         </header>
 
         <main class="layout">
-          <aside class="panel sidebar">
+          <aside id="sidebar" class="panel sidebar">
             <div class="section-header">
               <div>
                 <p class="section-kicker">Projects</p>
@@ -86,21 +89,21 @@
               <section id="records-tab" class="tab-panel">
                 <div class="grid-two">
                   <div class="subpanel">
-                    <div class="section-header">
-                      <h3>变量</h3>
-                    </div>
-                    <form id="variable-form" class="stack compact">
-                      <input id="variable-name" placeholder="变量名" />
-                      <select id="variable-kind">
-                        <option value="independent">自变量</option>
-                        <option value="dependent">因变量</option>
-                      </select>
-                      <select id="variable-type">
-                        <option value="float">高精度数值</option>
-                        <option value="bool">BOOL</option>
-                      </select>
-                      <button type="submit">添加变量</button>
-                    </form>
+                    <details id="variable-panel" class="compact-details">
+                      <summary>变量管理</summary>
+                      <form id="variable-form" class="stack compact">
+                        <input id="variable-name" placeholder="变量名" />
+                        <select id="variable-kind">
+                          <option value="independent">自变量</option>
+                          <option value="dependent">因变量</option>
+                        </select>
+                        <select id="variable-type">
+                          <option value="float">高精度数值</option>
+                          <option value="bool">BOOL</option>
+                        </select>
+                        <button type="submit">添加变量</button>
+                      </form>
+                    </details>
                     <div id="variable-list" class="variable-list"></div>
                   </div>
 
@@ -115,12 +118,14 @@
                         <button id="save-current-record-btn" class="ghost hidden">保存当前记录</button>
                       </div>
                     </div>
+                    <input id="record-search" placeholder="搜索记录名或日期" />
                     <div class="record-layout">
                       <div id="record-list" class="record-list"></div>
                       <div id="record-editor" class="record-editor">
                         <p class="muted">选择记录后开始编辑。</p>
                       </div>
                     </div>
+                    <p id="save-feedback" class="save-feedback hidden">已保存</p>
                   </div>
                 </div>
               </section>
