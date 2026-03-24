@@ -630,17 +630,20 @@ async function renameRecord() {
 }
 
 async function saveRecordValues() {
+  const editor = $("record-editor");
   const payload = state.recordDetail.values.map((value) => {
-    const input = document.querySelector(`[data-variable-id="${value.variable_id}"]`);
-    if (!input) return { variable_id: value.variable_id, is_null: true };
     if (value.value_type === "bool") {
+      const input = editor.querySelector(`.bool-segmented[data-variable-id="${value.variable_id}"]`);
+      if (!input) return { variable_id: value.variable_id, value_text: null, is_null: true };
       const boolValue = input.dataset.value ?? "null";
       if (boolValue === "null") {
         return { variable_id: value.variable_id, value_text: null, is_null: true };
       }
       return { variable_id: value.variable_id, value_text: boolValue, is_null: false };
     }
-    const raw = input.value.trim();
+    const input = editor.querySelector(`.numeric-input[data-variable-id="${value.variable_id}"]`);
+    if (!input) return { variable_id: value.variable_id, value_text: null, is_null: true };
+    const raw = typeof input.value === "string" ? input.value.trim() : "";
     return { variable_id: value.variable_id, value_text: raw, is_null: raw === "" };
   });
   try {
