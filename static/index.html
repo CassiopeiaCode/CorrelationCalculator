@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Daily 相关性计算网站</title>
+    <link rel="stylesheet" href="/static/styles.css" />
+  </head>
+  <body>
+    <div class="background-shape shape-a"></div>
+    <div class="background-shape shape-b"></div>
+    <div id="app">
+      <section id="login-view" class="panel auth-panel hidden">
+        <div class="auth-card">
+          <p class="eyebrow">Single User Analytics</p>
+          <h1>Daily 相关性计算网站</h1>
+          <p class="muted">输入管理员密码，进入课题、记录与洞察页面。</p>
+          <form id="login-form" class="stack">
+            <input id="password-input" type="password" placeholder="管理员密码" autocomplete="current-password" />
+            <label class="remember-row">
+              <input id="remember-password" type="checkbox" checked />
+              <span>记住管理员密码并自动登录</span>
+            </label>
+            <button type="submit">登录</button>
+          </form>
+          <p id="login-error" class="error"></p>
+        </div>
+      </section>
+
+      <section id="dashboard-view" class="hidden">
+        <header class="topbar">
+          <div>
+            <p class="eyebrow">Daily Workspace</p>
+            <h1>课题追踪与洞察</h1>
+          </div>
+          <button id="logout-btn" class="ghost">退出登录</button>
+        </header>
+
+        <main class="layout">
+          <aside class="panel sidebar">
+            <div class="section-header">
+              <div>
+                <p class="section-kicker">Projects</p>
+                <h2>课题</h2>
+              </div>
+            </div>
+            <form id="project-form" class="stack compact">
+              <input id="project-name" placeholder="新课题名称" />
+              <textarea id="project-description" placeholder="描述（可选）"></textarea>
+              <button type="submit">创建课题</button>
+            </form>
+            <div id="project-list" class="project-list"></div>
+          </aside>
+
+          <section class="panel content">
+            <div id="empty-state" class="empty-state">
+              <div>
+                <h2>先创建或选择一个课题</h2>
+                <p class="muted">记录页和洞察页会在这里出现。</p>
+              </div>
+            </div>
+
+            <div id="project-view" class="hidden">
+              <div class="section-header">
+                <div>
+                  <p class="section-kicker">Project Detail</p>
+                  <h2 id="project-title"></h2>
+                </div>
+              </div>
+              <p id="project-description-text" class="muted project-description"></p>
+
+              <div class="tabs">
+                <button class="tab active" data-tab="records">记录页</button>
+                <button class="tab" data-tab="insights">洞察页</button>
+              </div>
+
+              <section id="records-tab" class="tab-panel">
+                <div class="grid-two">
+                  <div class="subpanel">
+                    <div class="section-header">
+                      <h3>变量</h3>
+                    </div>
+                    <form id="variable-form" class="stack compact">
+                      <input id="variable-name" placeholder="变量名" />
+                      <select id="variable-kind">
+                        <option value="independent">自变量</option>
+                        <option value="dependent">因变量</option>
+                      </select>
+                      <select id="variable-type">
+                        <option value="float">高精度数值</option>
+                        <option value="bool">BOOL</option>
+                      </select>
+                      <button type="submit">添加变量</button>
+                    </form>
+                    <div id="variable-list" class="variable-list"></div>
+                  </div>
+
+                  <div class="subpanel">
+                    <div class="section-header">
+                      <h3>记录</h3>
+                      <button id="new-record-btn" class="ghost">新建记录</button>
+                    </div>
+                    <div class="record-layout">
+                      <div id="record-list" class="record-list"></div>
+                      <div id="record-editor" class="record-editor">
+                        <p class="muted">选择记录后开始编辑。</p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              <section id="insights-tab" class="tab-panel hidden">
+                <div class="grid-two">
+                  <div class="subpanel">
+                    <div class="section-header">
+                      <h3>相关性热力图</h3>
+                    </div>
+                    <div id="heatmap"></div>
+                  </div>
+
+                  <div class="subpanel">
+                    <div class="section-header">
+                      <h3>拟合与预测</h3>
+                    </div>
+                    <form id="fit-form" class="stack compact">
+                      <select id="fit-x"></select>
+                      <select id="fit-y"></select>
+                      <select id="fit-model">
+                        <option value="linear">线性拟合</option>
+                        <option value="poly2">二阶多项式</option>
+                        <option value="poly3">三阶多项式</option>
+                        <option value="exp">指数拟合</option>
+                      </select>
+                      <input id="predict-x" placeholder="预测用 X 值（可选）" />
+                      <button type="submit">计算拟合</button>
+                    </form>
+                    <div id="fit-result" class="fit-result muted">选择变量后查看拟合结果。</div>
+                    <svg id="fit-chart" viewBox="0 0 420 260" class="chart"></svg>
+                  </div>
+                </div>
+              </section>
+            </div>
+          </section>
+        </main>
+      </section>
+    </div>
+    <script src="/static/app.js"></script>
+  </body>
+  </html>

@@ -1,0 +1,15 @@
+[project]
+name = "daily-correlation-calculator"
+version = "0.1.0"
+description = "Single-user daily calculator with records, correlations, and curve fitting."
+requires-python = ">=3.13"
+dependencies = [
+    "fastapi>=0.115",
+    "numpy>=2.3",
+    "python-dotenv>=1.0",
+    "scipy>=1.16",
+    "uvicorn>=0.30",
+]
+
+[tool.uv]
+dev-dependencies = []

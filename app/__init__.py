@@ -1,0 +1,1 @@
+"""Daily correlation calculator package."""
