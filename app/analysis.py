@@ -170,3 +170,19 @@ def build_fit(
         predicted_y=predict_y,
         curve=curve,
     )
+
+
+def build_auto_fit(
+    pairs: Iterable[tuple[float, float]],
+    predict_x: float | None = None,
+) -> FitResult:
+    pair_list = list(pairs)
+    candidates: list[FitResult] = []
+    for model in ("linear", "poly2", "poly3", "exp"):
+        try:
+            candidates.append(build_fit(pair_list, model, predict_x=predict_x))
+        except ValueError:
+            continue
+    if not candidates:
+        raise ValueError("No supported fit model can be applied to the current data.")
+    return max(candidates, key=lambda fit: fit.r2)

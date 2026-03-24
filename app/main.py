@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import os
 from contextlib import asynccontextmanager
-from datetime import datetime
+from datetime import UTC, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
@@ -14,6 +14,7 @@ from dotenv import load_dotenv
 from starlette.middleware.sessions import SessionMiddleware
 
 from app.analysis import (
+    build_auto_fit,
     build_fit,
     display_decimal,
     normalize_decimal_text,
@@ -24,6 +25,8 @@ from app.database import ensure_database, get_connection
 
 
 load_dotenv()
+
+UTC_PLUS_8 = timezone(timedelta(hours=8))
 
 
 def get_app_password() -> str:
@@ -90,7 +93,7 @@ class RecordSave(BaseModel):
 
 
 def now_text() -> str:
-    return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    return datetime.now(UTC).astimezone(UTC_PLUS_8).strftime("%Y-%m-%d %H:%M:%S")
 
 
 def require_auth(request: Request) -> None:
@@ -432,13 +435,13 @@ def fit_insight(
     project_id: int,
     x_variable_id: int,
     y_variable_id: int,
-    model: str,
+    model: str = "",
     predict_x: float | None = None,
     _: None = Depends(require_auth),
 ):
     pairs, x_variable, y_variable = collect_pairs(project_id, x_variable_id, y_variable_id)
     try:
-        fit = build_fit(pairs, model, predict_x=predict_x)
+        fit = build_auto_fit(pairs, predict_x=predict_x) if not model else build_fit(pairs, model, predict_x=predict_x)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return {

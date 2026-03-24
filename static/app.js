@@ -6,10 +6,10 @@ const state = {
   selectedRecordId: null,
   recordDetail: null,
   previewRecordDetail: null,
-  activeTab: "records",
+  activeTab: "variables",
   editingProject: false,
-  sidebarCollapsed: false,
   recordSearch: "",
+  recordNameDirty: false,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -22,9 +22,39 @@ async function api(path, options = {}) {
   });
   if (!response.ok) {
     const payload = await response.json().catch(() => ({ detail: "Request failed." }));
-    throw new Error(payload.detail || "Request failed.");
+    const errorMessage = payload.detail || "Request failed.";
+    console.error(`API Error [${path}]:`, errorMessage);
+    throw new Error(errorMessage);
   }
   return response.status === 204 ? null : response.json();
+}
+
+function showToast(message, type = 'info') {
+  const existing = document.querySelector('.toast-message');
+  if (existing) existing.remove();
+  
+  const toast = document.createElement('div');
+  toast.className = `toast-message toast-${type}`;
+  toast.textContent = message;
+  toast.style.cssText = `
+    position: fixed;
+    top: 20px;
+    right: 20px;
+    background: ${type === 'error' ? 'var(--red)' : 'var(--green)'};
+    color: white;
+    padding: 1rem 1.5rem;
+    border-radius: 12px;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.2);
+    z-index: 1000;
+    animation: slideIn 0.3s ease-out;
+    max-width: 300px;
+  `;
+  document.body.appendChild(toast);
+  
+  setTimeout(() => {
+    toast.style.animation = 'slideOut 0.3s ease-out';
+    setTimeout(() => toast.remove(), 300);
+  }, 3000);
 }
 
 function formatValue(raw) {
@@ -36,10 +66,15 @@ function formatValue(raw) {
 function setView() {
   $("login-view").classList.toggle("hidden", state.session.authenticated);
   $("dashboard-view").classList.toggle("hidden", !state.session.authenticated);
-  $("empty-state").classList.toggle("hidden", !!state.projectDetail);
-  $("project-view").classList.toggle("hidden", !state.projectDetail);
-  $("sidebar").classList.toggle("collapsed", state.sidebarCollapsed);
-  $("toggle-sidebar-btn").textContent = state.sidebarCollapsed ? "展开课题栏" : "收起课题栏";
+  const inProject = !!state.projectDetail;
+  document.querySelector(".layout").classList.toggle("project-mode", inProject);
+  document.querySelector(".layout").classList.toggle("projects-only", state.session.authenticated && !inProject);
+  $("sidebar").classList.toggle("hidden", inProject);
+  $("content").classList.toggle("hidden", !inProject);
+  $("content").classList.toggle("content-wide", inProject);
+  $("empty-state").classList.toggle("hidden", inProject);
+  $("project-view").classList.toggle("hidden", !inProject);
+  $("back-to-projects-btn").classList.toggle("hidden", !inProject);
 }
 
 function renderProjects() {
@@ -88,27 +123,35 @@ function renderVariables() {
       const next = window.prompt("输入新的变量名", variable.name);
       if (!next || next === variable.name) return;
       try {
+        const btn = item.querySelector("button");
+        const originalText = btn.textContent;
+        btn.textContent = "保存中...";
+        btn.disabled = true;
+        
         await api(`/api/projects/${state.projectDetail.id}/variables/${variable.id}`, {
           method: "PUT",
           body: JSON.stringify({ name: next }),
         });
+        
+        btn.textContent = originalText;
+        btn.disabled = false;
+        
         await refreshSelectedProject();
+        showToast("变量名称已更新");
       } catch (error) {
-        window.alert(error.message);
+        const btn = item.querySelector("button");
+        btn.textContent = "重试";
+        btn.disabled = false;
+        showToast(error.message, 'error');
       }
     };
     list.appendChild(item);
   });
-  const details = $("variable-panel");
-  if (details && state.projectDetail.variables.length > 0) {
-    details.open = false;
-  }
 }
 
 function renderRecords() {
   const list = $("record-list");
   list.innerHTML = "";
-  $("save-current-record-btn").classList.toggle("hidden", !state.selectedRecordId);
   const keyword = state.recordSearch.trim().toLowerCase();
   state.projectDetail.records
     .filter((record) => !keyword || `${record.display_name} ${record.updated_at}`.toLowerCase().includes(keyword))
@@ -182,16 +225,13 @@ function renderRecordEditor() {
     .map(buildValueRow)
     .join("");
 
-  editor.innerHTML = `
+    editor.innerHTML = `
     <div class="header">
       <div class="record-title-block">
         <input id="record-name-input" value="${state.recordDetail.display_name}" />
         <p class="muted">低频操作：通常只在回看历史时修改记录名。</p>
       </div>
-      <details class="more-actions">
-        <summary>更多</summary>
-        <button id="rename-record-btn" type="button" class="quiet-btn">更新记录名</button>
-      </details>
+      <button id="rename-record-btn" type="button" class="ghost ${state.recordNameDirty ? "" : "hidden"}">保存记录名</button>
     </div>
     <div class="value-groups">
       <section class="value-section">
@@ -218,6 +258,7 @@ function renderRecordEditor() {
 
   $("rename-record-btn").onclick = renameRecord;
   $("save-record-btn").onclick = saveRecordValues;
+  $("record-name-input").addEventListener("input", onRecordNameInput);
   editor.querySelectorAll(".clear-btn").forEach((button) => {
     button.onclick = () => {
       const variableId = Number(button.dataset.variableId);
@@ -232,6 +273,13 @@ function renderRecordEditor() {
       chip.onclick = () => setBoolSegmentValue(group, chip.dataset.boolValue);
     });
   });
+}
+
+function onRecordNameInput(event) {
+  if (!state.recordDetail) return;
+  const displayName = event.target.value.trim();
+  state.recordNameDirty = displayName !== "" && displayName !== state.recordDetail.display_name;
+  $("rename-record-btn").classList.toggle("hidden", !state.recordNameDirty);
 }
 
 function setBoolSegmentValue(group, value) {
@@ -330,12 +378,30 @@ async function selectProject(projectId) {
   state.selectedProjectId = projectId;
   state.selectedRecordId = null;
   state.recordDetail = null;
+  state.previewRecordDetail = null;
+  state.recordSearch = "";
+  state.editingProject = false;
+  state.recordNameDirty = false;
+  $("record-search").value = "";
   await refreshSelectedProject();
+  renderProjects();
+}
+
+function backToProjects() {
+  state.selectedProjectId = null;
+  state.projectDetail = null;
+  state.selectedRecordId = null;
+  state.recordDetail = null;
+  state.previewRecordDetail = null;
+  state.editingProject = false;
+  state.recordNameDirty = false;
+  setView();
   renderProjects();
 }
 
 async function selectRecord(recordId) {
   state.selectedRecordId = recordId;
+  state.recordNameDirty = false;
   state.recordDetail = await api(`/api/projects/${state.selectedProjectId}/records/${recordId}`);
   const currentIndex = state.projectDetail.records.findIndex((item) => item.id === recordId);
   const previous = currentIndex >= 0 ? state.projectDetail.records[currentIndex + 1] : null;
@@ -359,14 +425,28 @@ async function renameRecord() {
   const displayName = $("record-name-input").value.trim();
   if (!displayName) return;
   try {
-    state.recordDetail = await api(`/api/projects/${state.selectedProjectId}/records/${state.selectedRecordId}`, {
-      method: "PUT",
-      body: JSON.stringify({ display_name: displayName }),
-    });
+    const btn = $("rename-record-btn");
+    const originalText = btn.textContent;
+    btn.textContent = "保存中...";
+    btn.disabled = true;
+    
+      state.recordDetail = await api(`/api/projects/${state.selectedProjectId}/records/${state.selectedRecordId}`, {
+        method: "PUT",
+        body: JSON.stringify({ display_name: displayName }),
+      });
+      state.recordNameDirty = false;
+      
+      btn.textContent = originalText;
+      btn.disabled = false;
+    
     await refreshSelectedProject();
     renderRecordEditor();
+    showToast("记录名称已更新");
   } catch (error) {
-    window.alert(error.message);
+    const btn = $("rename-record-btn");
+    btn.textContent = "重试";
+    btn.disabled = false;
+    showToast(error.message, 'error');
   }
 }
 
@@ -385,29 +465,50 @@ async function saveRecordValues() {
     return { variable_id: value.variable_id, value_text: raw, is_null: raw === "" };
   });
   try {
+    const btn = $("save-record-btn");
+    const originalText = btn.textContent;
+    btn.textContent = "保存中...";
+    btn.disabled = true;
+    
     state.recordDetail = await api(`/api/projects/${state.selectedProjectId}/records/${state.selectedRecordId}/values`, {
       method: "PUT",
       body: JSON.stringify({ values: payload }),
     });
+    
     await refreshSelectedProject();
     state.recordDetail = await api(`/api/projects/${state.selectedProjectId}/records/${state.selectedRecordId}`);
     renderRecordEditor();
     await loadCorrelation();
+    
+    btn.textContent = originalText;
+    btn.disabled = false;
+    
     $("save-feedback").textContent = "保存成功";
     $("save-feedback").classList.remove("hidden");
     $("save-hint").textContent = "已同步到本地数据文件";
+    
     window.clearTimeout(state.saveFeedbackTimer);
     state.saveFeedbackTimer = window.setTimeout(() => {
       $("save-feedback").classList.add("hidden");
     }, 1600);
+    
+    showToast("记录数据已保存");
   } catch (error) {
-    window.alert(error.message);
+    const btn = $("save-record-btn");
+    btn.textContent = "重试";
+    btn.disabled = false;
+    showToast(error.message, 'error');
   }
 }
 
 async function createProject(event) {
   event.preventDefault();
   try {
+    const btn = event.target.querySelector('button[type="submit"]');
+    const originalText = btn.textContent;
+    btn.textContent = "创建中...";
+    btn.disabled = true;
+    
     const project = await api("/api/projects", {
       method: "POST",
       body: JSON.stringify({
@@ -415,17 +516,37 @@ async function createProject(event) {
         description: $("project-description").value.trim(),
       }),
     });
+    
+    btn.textContent = originalText;
+    btn.disabled = false;
+    
     $("project-form").reset();
     await loadProjects();
     await selectProject(project.id);
+    state.activeTab = "variables";
+    document.querySelectorAll(".tab").forEach((tab) => {
+      tab.classList.toggle("active", tab.dataset.tab === state.activeTab);
+    });
+    $("variables-tab").classList.remove("hidden");
+    $("records-tab").classList.add("hidden");
+    $("insights-tab").classList.add("hidden");
+    showToast("课题创建成功");
   } catch (error) {
-    window.alert(error.message);
+    const btn = event.target.querySelector('button[type="submit"]');
+    btn.textContent = "重试";
+    btn.disabled = false;
+    showToast(error.message, 'error');
   }
 }
 
 async function createVariable(event) {
   event.preventDefault();
   try {
+    const btn = event.target.querySelector('button[type="submit"]');
+    const originalText = btn.textContent;
+    btn.textContent = "添加中...";
+    btn.disabled = true;
+    
     await api(`/api/projects/${state.selectedProjectId}/variables`, {
       method: "POST",
       body: JSON.stringify({
@@ -434,6 +555,10 @@ async function createVariable(event) {
         value_type: $("variable-type").value,
       }),
     });
+    
+    btn.textContent = originalText;
+    btn.disabled = false;
+    
     $("variable-form").reset();
     $("variable-kind").value = "independent";
     $("variable-type").value = "float";
@@ -442,27 +567,49 @@ async function createVariable(event) {
       state.recordDetail = await api(`/api/projects/${state.selectedProjectId}/records/${state.selectedRecordId}`);
       renderRecordEditor();
     }
+    showToast("变量添加成功");
   } catch (error) {
-    window.alert(error.message);
+    const btn = event.target.querySelector('button[type="submit"]');
+    btn.textContent = "重试";
+    btn.disabled = false;
+    showToast(error.message, 'error');
   }
 }
 
 async function createRecord() {
   try {
+    const btn = $("new-record-btn");
+    const originalText = btn.textContent;
+    btn.textContent = "创建中...";
+    btn.disabled = true;
+    
     const record = await api(`/api/projects/${state.selectedProjectId}/records`, {
       method: "POST",
       body: JSON.stringify({}),
     });
+    
+    btn.textContent = originalText;
+    btn.disabled = false;
+    
     await refreshSelectedProject();
     await selectRecord(record.id);
+    showToast("记录创建成功");
   } catch (error) {
-    window.alert(error.message);
+    const btn = $("new-record-btn");
+    btn.textContent = "重试";
+    btn.disabled = false;
+    showToast(error.message, 'error');
   }
 }
 
 async function saveProjectDetail(event) {
   event.preventDefault();
   try {
+    const btn = event.target.querySelector('button[type="submit"]');
+    const originalText = btn.textContent;
+    btn.textContent = "保存中...";
+    btn.disabled = true;
+    
     await api(`/api/projects/${state.selectedProjectId}`, {
       method: "PUT",
       body: JSON.stringify({
@@ -470,12 +617,20 @@ async function saveProjectDetail(event) {
         description: $("edit-project-description").value.trim(),
       }),
     });
+    
+    btn.textContent = originalText;
+    btn.disabled = false;
+    
     state.editingProject = false;
     await loadProjects();
     await refreshSelectedProject();
     renderProjects();
+    showToast("课题信息已更新");
   } catch (error) {
-    window.alert(error.message);
+    const btn = event.target.querySelector('button[type="submit"]');
+    btn.textContent = "重试";
+    btn.disabled = false;
+    showToast(error.message, 'error');
   }
 }
 
@@ -489,11 +644,6 @@ function cancelEditProject() {
   renderProjectDetail();
 }
 
-function toggleSidebar() {
-  state.sidebarCollapsed = !state.sidebarCollapsed;
-  setView();
-}
-
 function onRecordSearch(event) {
   state.recordSearch = event.target.value;
   renderRecords();
@@ -504,6 +654,7 @@ async function submitFit(event) {
   const xVariableId = $("fit-x").value;
   const yVariableId = $("fit-y").value;
   if (!xVariableId || !yVariableId) return;
+  
   const predictX = $("predict-x").value.trim();
   const query = new URLSearchParams({
     x_variable_id: xVariableId,
@@ -511,8 +662,18 @@ async function submitFit(event) {
     model: $("fit-model").value,
   });
   if (predictX !== "") query.set("predict_x", predictX);
+  
   try {
+    const btn = event.target.querySelector('button[type="submit"]');
+    const originalText = btn.textContent;
+    btn.textContent = "计算中...";
+    btn.disabled = true;
+    
     const result = await api(`/api/projects/${state.selectedProjectId}/insights/fit?${query.toString()}`);
+    
+    btn.textContent = originalText;
+    btn.disabled = false;
+    
     $("fit-result").innerHTML = `
       <p><strong>公式：</strong>${result.formula}</p>
       <p><strong>R²：</strong>${result.r2.toFixed(4)}</p>
@@ -520,9 +681,14 @@ async function submitFit(event) {
       <p><strong>预测值：</strong>${result.predicted_y === null ? "未提供 X" : formatValue(result.predicted_y)}</p>
     `;
     renderChart(result.scatter, result.curve);
+    showToast("拟合计算完成");
   } catch (error) {
+    const btn = event.target.querySelector('button[type="submit"]');
+    btn.textContent = "重试";
+    btn.disabled = false;
     $("fit-result").innerHTML = `<p class="error">${error.message}</p>`;
     $("fit-chart").innerHTML = "";
+    showToast(error.message, 'error');
   }
 }
 
@@ -530,12 +696,25 @@ async function login(event) {
   event.preventDefault();
   $("login-error").textContent = "";
   try {
+    const btn = event.target.querySelector('button[type="submit"]');
+    const originalText = btn.textContent;
+    btn.textContent = "登录中...";
+    btn.disabled = true;
+    
     await loginWithPassword($("password-input").value, $("remember-password").checked);
+    
+    btn.textContent = originalText;
+    btn.disabled = false;
+    
     $("login-form").reset();
     $("remember-password").checked = true;
     await bootstrap();
   } catch (error) {
+    const btn = event.target.querySelector('button[type="submit"]');
+    btn.textContent = "登录";
+    btn.disabled = false;
     $("login-error").textContent = error.message;
+    showToast("登录失败", 'error');
   }
 }
 
@@ -567,6 +746,7 @@ function bindTabs() {
     button.onclick = () => {
       state.activeTab = button.dataset.tab;
       document.querySelectorAll(".tab").forEach((tab) => tab.classList.toggle("active", tab === button));
+      $("variables-tab").classList.toggle("hidden", state.activeTab !== "variables");
       $("records-tab").classList.toggle("hidden", state.activeTab !== "records");
       $("insights-tab").classList.toggle("hidden", state.activeTab !== "insights");
       if (state.activeTab === "insights") loadCorrelation();
@@ -591,7 +771,7 @@ async function bootstrap() {
   if (state.session.authenticated) {
     await loadProjects();
     if (state.projects.length && !state.selectedProjectId) {
-      await selectProject(state.projects[0].id);
+      renderProjects();
     }
   }
 }
@@ -602,10 +782,9 @@ $("project-edit-form").addEventListener("submit", saveProjectDetail);
 $("variable-form").addEventListener("submit", createVariable);
 $("fit-form").addEventListener("submit", submitFit);
 $("new-record-btn").addEventListener("click", createRecord);
-$("save-current-record-btn").addEventListener("click", saveRecordValues);
 $("edit-project-btn").addEventListener("click", startEditProject);
 $("cancel-edit-project-btn").addEventListener("click", cancelEditProject);
-$("toggle-sidebar-btn").addEventListener("click", toggleSidebar);
+$("back-to-projects-btn").addEventListener("click", backToProjects);
 $("record-search").addEventListener("input", onRecordSearch);
 $("logout-btn").addEventListener("click", logout);
 

@@ -3,63 +3,102 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Daily 相关性计算网站</title>
+    <meta name="description" content="Daily 相关性计算网站 - 课题追踪、数据记录与洞察分析工具" />
+    <title>相关性追踪</title>
     <link rel="stylesheet" href="/static/styles.css" />
+    <style>
+      @keyframes slideIn {
+        from { transform: translateX(100%); opacity: 0; }
+        to { transform: translateX(0); opacity: 1; }
+      }
+      @keyframes slideOut {
+        from { transform: translateX(0); opacity: 1; }
+        to { transform: translateX(100%); opacity: 0; }
+      }
+      @keyframes fadeIn {
+        from { opacity: 0; transform: translateY(10px); }
+        to { opacity: 1; transform: translateY(0); }
+      }
+      .toast-message {
+        animation: slideIn 0.3s ease-out forwards;
+      }
+      .toast-message.hiding {
+        animation: slideOut 0.3s ease-out forwards;
+      }
+      .panel, .auth-card {
+        animation: fadeIn 0.4s ease-out;
+      }
+    </style>
   </head>
   <body>
     <div class="background-shape shape-a"></div>
     <div class="background-shape shape-b"></div>
-    <div id="app">
+    <div id="app" role="main">
       <section id="login-view" class="panel auth-panel hidden">
         <div class="auth-card">
           <p class="eyebrow">Single User Analytics</p>
-          <h1>Daily 相关性计算网站</h1>
+          <h1>相关性追踪</h1>
           <p class="muted">输入管理员密码，进入课题、记录与洞察页面。</p>
-          <form id="login-form" class="stack">
-            <input id="password-input" type="password" placeholder="管理员密码" autocomplete="current-password" />
+          <form id="login-form" class="stack" aria-label="登录表单">
+            <div>
+              <label for="password-input" class="muted" style="display:block;margin-bottom:0.5rem">管理员密码</label>
+              <input id="password-input" type="password" placeholder="管理员密码" autocomplete="current-password" aria-required="true" />
+            </div>
             <label class="remember-row">
               <input id="remember-password" type="checkbox" checked />
               <span>记住管理员密码并自动登录</span>
             </label>
             <button type="submit">登录</button>
           </form>
-          <p id="login-error" class="error"></p>
+          <p id="login-error" class="error" role="alert" aria-live="polite"></p>
         </div>
       </section>
 
       <section id="dashboard-view" class="hidden">
-        <header class="topbar">
+        <header class="topbar" role="banner">
           <div class="topbar-title">
             <p class="eyebrow">Daily Workspace</p>
             <h1>课题追踪与洞察</h1>
           </div>
           <div class="action-cluster">
-            <button id="toggle-sidebar-btn" class="ghost">收起课题栏</button>
+            <button id="back-to-projects-btn" class="ghost hidden">返回课题管理</button>
             <button id="logout-btn" class="ghost">退出登录</button>
           </div>
         </header>
 
-        <main class="layout">
-          <aside id="sidebar" class="panel sidebar">
-            <div class="section-header">
-              <div>
-                <p class="section-kicker">Projects</p>
-                <h2>课题</h2>
-              </div>
+        <main class="layout" role="main">
+          <aside id="sidebar" class="panel sidebar" aria-label="课题列表">
+            <details id="project-create-panel" class="compact-details">
+              <summary>
+                <span>
+                  <p class="section-kicker">Projects</p>
+                  <h2>创建课题</h2>
+                </span>
+              </summary>
+              <form id="project-form" class="stack compact" aria-label="创建新课题">
+                <div>
+                  <label for="project-name" class="muted" style="display:block;margin-bottom:0.5rem">课题名称</label>
+                  <input id="project-name" placeholder="新课题名称" aria-required="true" />
+                </div>
+                <div>
+                  <label for="project-description" class="muted" style="display:block;margin-bottom:0.5rem">描述</label>
+                  <textarea id="project-description" placeholder="描述（可选）"></textarea>
+                </div>
+                <button type="submit">创建课题</button>
+              </form>
+            </details>
+            <div class="project-list-header">
+              <p class="section-kicker">Projects</p>
+              <h2>已有课题</h2>
             </div>
-            <form id="project-form" class="stack compact">
-              <input id="project-name" placeholder="新课题名称" />
-              <textarea id="project-description" placeholder="描述（可选）"></textarea>
-              <button type="submit">创建课题</button>
-            </form>
             <div id="project-list" class="project-list"></div>
           </aside>
 
-          <section class="panel content">
+          <section id="content" class="panel content" aria-live="polite">
             <div id="empty-state" class="empty-state">
               <div>
                 <h2>先创建或选择一个课题</h2>
-                <p class="muted">记录页和洞察页会在这里出现。</p>
+                <p class="muted">进入课题后再查看变量、记录和洞察。</p>
               </div>
             </div>
 
@@ -82,52 +121,72 @@
               </form>
 
               <div class="tabs">
-                <button class="tab active" data-tab="records">记录页</button>
+                <button class="tab active" data-tab="variables">变量管理页</button>
+                <button class="tab" data-tab="records">记录页</button>
                 <button class="tab" data-tab="insights">洞察页</button>
               </div>
 
-              <section id="records-tab" class="tab-panel">
-                <div class="grid-two">
-                  <div class="subpanel">
-                    <details id="variable-panel" class="compact-details">
-                      <summary>变量管理</summary>
-                      <form id="variable-form" class="stack compact">
-                        <input id="variable-name" placeholder="变量名" />
+              <section id="variables-tab" class="tab-panel">
+                <div class="subpanel">
+                  <div class="section-header">
+                    <div>
+                      <h3>变量管理</h3>
+                      <p class="section-note">单独管理自变量和因变量，避免和记录录入混在一起。</p>
+                    </div>
+                  </div>
+                  <div class="variable-grid">
+                    <form id="variable-form" class="stack compact variable-form-card" aria-label="添加变量">
+                      <div class="variable-form-header">
+                        <p class="section-kicker">New Field</p>
+                        <h4>添加变量</h4>
+                      </div>
+                      <div>
+                        <label for="variable-name" class="muted" style="display:block;margin-bottom:0.5rem">变量名</label>
+                        <input id="variable-name" placeholder="变量名" aria-required="true" />
+                      </div>
+                      <div>
+                        <label for="variable-kind" class="muted" style="display:block;margin-bottom:0.5rem">变量类型</label>
                         <select id="variable-kind">
                           <option value="independent">自变量</option>
                           <option value="dependent">因变量</option>
                         </select>
+                      </div>
+                      <div>
+                        <label for="variable-type" class="muted" style="display:block;margin-bottom:0.5rem">数据类型</label>
                         <select id="variable-type">
                           <option value="float">高精度数值</option>
                           <option value="bool">BOOL</option>
                         </select>
-                        <button type="submit">添加变量</button>
-                      </form>
-                    </details>
+                      </div>
+                      <button type="submit">添加变量</button>
+                    </form>
                     <div id="variable-list" class="variable-list"></div>
                   </div>
+                </div>
+              </section>
 
-                  <div class="subpanel">
-                    <div class="section-header">
-                      <div>
-                        <h3>记录</h3>
-                        <p class="section-note">高频操作优先放在这里</p>
-                      </div>
-                      <div class="action-cluster">
-                        <button id="new-record-btn">新建记录</button>
-                        <button id="save-current-record-btn" class="ghost hidden">保存当前记录</button>
-                      </div>
+              <section id="records-tab" class="tab-panel hidden">
+                <div class="subpanel">
+                  <div class="section-header">
+                    <div>
+                      <h3>记录</h3>
+                      <p class="section-note">高频操作优先放在这里</p>
                     </div>
-                    <input id="record-search" placeholder="搜索记录名或日期" />
-                    <div class="record-layout">
-                      <div id="record-list" class="record-list"></div>
-                      <div id="record-editor" class="record-editor">
-                        <p class="muted">选择记录后开始编辑。</p>
-                      </div>
-                    </div>
-                    <p id="save-hint" class="save-hint">保存后会写入本地数据文件</p>
-                    <p id="save-feedback" class="save-feedback hidden">已保存</p>
                   </div>
+                  <div class="record-layout" role="region" aria-label="记录编辑区">
+                    <div class="record-sidebar">
+                      <div class="record-sidebar-tools">
+                        <button id="new-record-btn" aria-label="创建新记录">新建记录</button>
+                        <input id="record-search" placeholder="搜索记录名或日期" />
+                      </div>
+                      <div id="record-list" class="record-list" role="list" aria-label="记录列表"></div>
+                    </div>
+                    <div id="record-editor" class="record-editor" role="region" aria-label="记录编辑器">
+                      <p class="muted">选择记录后开始编辑。</p>
+                    </div>
+                  </div>
+                  <p id="save-hint" class="save-hint">保存后会写入本地数据文件</p>
+                  <p id="save-feedback" class="save-feedback hidden">已保存</p>
                 </div>
               </section>
 
@@ -144,16 +203,29 @@
                     <div class="section-header">
                       <h3>拟合与预测</h3>
                     </div>
-                    <form id="fit-form" class="stack compact">
-                      <select id="fit-x"></select>
-                      <select id="fit-y"></select>
-                      <select id="fit-model">
-                        <option value="linear">线性拟合</option>
-                        <option value="poly2">二阶多项式</option>
-                        <option value="poly3">三阶多项式</option>
-                        <option value="exp">指数拟合</option>
-                      </select>
-                      <input id="predict-x" placeholder="预测用 X 值（可选）" />
+                    <form id="fit-form" class="stack compact" aria-label="拟合与预测">
+                      <div>
+                        <label for="fit-x" class="muted" style="display:block;margin-bottom:0.5rem">自变量 (X)</label>
+                        <select id="fit-x" aria-required="true"></select>
+                      </div>
+                      <div>
+                        <label for="fit-y" class="muted" style="display:block;margin-bottom:0.5rem">因变量 (Y)</label>
+                        <select id="fit-y" aria-required="true"></select>
+                      </div>
+                      <div>
+                        <label for="fit-model" class="muted" style="display:block;margin-bottom:0.5rem">拟合模型</label>
+                        <select id="fit-model">
+                          <option value="" selected>自动选择（R² 最高）</option>
+                          <option value="linear">线性拟合</option>
+                          <option value="poly2">二阶多项式</option>
+                          <option value="poly3">三阶多项式</option>
+                          <option value="exp">指数拟合</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label for="predict-x" class="muted" style="display:block;margin-bottom:0.5rem">预测 X 值</label>
+                        <input id="predict-x" placeholder="预测用 X 值（可选）" type="number" step="any" />
+                      </div>
                       <button type="submit">计算拟合</button>
                     </form>
                     <div id="fit-result" class="fit-result muted">选择变量后查看拟合结果。</div>
