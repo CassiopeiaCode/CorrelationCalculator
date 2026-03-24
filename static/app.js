@@ -6,6 +6,7 @@ const state = {
   selectedRecordId: null,
   recordDetail: null,
   activeTab: "records",
+  editingProject: false,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -52,6 +53,11 @@ function renderProjectDetail() {
   if (!state.projectDetail) return;
   $("project-title").textContent = state.projectDetail.name;
   $("project-description-text").textContent = state.projectDetail.description || "无描述";
+  $("edit-project-name").value = state.projectDetail.name;
+  $("edit-project-description").value = state.projectDetail.description || "";
+  $("project-edit-form").classList.toggle("hidden", !state.editingProject);
+  $("project-description-text").classList.toggle("hidden", state.editingProject);
+  $("edit-project-btn").textContent = state.editingProject ? "正在编辑" : "编辑课题信息";
   renderVariables();
   renderRecords();
   renderFitSelectors();
@@ -70,7 +76,7 @@ function renderVariables() {
           <strong>${variable.name}</strong>
           <p class="muted">${variable.kind === "independent" ? "自变量" : "因变量"} · ${variable.value_type}</p>
         </div>
-        <button type="button">改名</button>
+        <button type="button" class="quiet-btn">改名</button>
       </div>
     `;
     item.querySelector("button").onclick = async () => {
@@ -93,10 +99,11 @@ function renderVariables() {
 function renderRecords() {
   const list = $("record-list");
   list.innerHTML = "";
+  $("save-current-record-btn").classList.toggle("hidden", !state.selectedRecordId);
   state.projectDetail.records.forEach((record) => {
     const item = document.createElement("button");
     item.className = `record-item ${record.id === state.selectedRecordId ? "active" : ""}`;
-    item.innerHTML = `<strong>${record.display_name}</strong><p class="muted">${record.updated_at}</p>`;
+    item.innerHTML = `<strong>${record.display_name}</strong><p class="muted">${record.updated_at}</p><span class="record-item-hint">打开记录</span>`;
     item.onclick = () => selectRecord(record.id);
     list.appendChild(item);
   });
@@ -112,26 +119,45 @@ function renderRecordEditor() {
 
   const rows = state.recordDetail.values.map((value) => {
     const inputHtml = value.value_type === "bool"
-      ? `<input type="checkbox" class="bool-toggle" data-variable-id="${value.variable_id}" ${value.value_text === "1" ? "checked" : ""} />`
-      : `<input data-variable-id="${value.variable_id}" value="${value.display_value || ""}" placeholder="留空表示空值" />`;
+      ? `
+        <select class="bool-select" data-variable-id="${value.variable_id}">
+          <option value="null" ${value.is_null ? "selected" : ""}>空值</option>
+          <option value="0" ${!value.is_null && value.value_text === "0" ? "selected" : ""}>False</option>
+          <option value="1" ${!value.is_null && value.value_text === "1" ? "selected" : ""}>True</option>
+        </select>
+      `
+      : `
+        <div class="float-input-wrap">
+          <input type="text" inputmode="decimal" data-variable-id="${value.variable_id}" value="${value.display_value || ""}" placeholder="输入数值或算式，如 3+5/6" />
+          <span class="value-state ${value.is_null ? "is-empty" : "is-filled"}">${value.is_null ? "空值" : "已填写"}</span>
+        </div>
+      `;
     return `
       <div class="value-row">
-        <strong>${value.name}</strong>
-        <span class="badge">${value.kind === "independent" ? "自" : "因"} / ${value.value_type}</span>
+        <div class="value-meta">
+          <strong>${value.name}</strong>
+          <span class="badge">${value.kind === "independent" ? "自" : "因"} / ${value.value_type}</span>
+        </div>
         ${inputHtml}
-        <button type="button" class="ghost clear-btn" data-variable-id="${value.variable_id}">清空</button>
+        <button type="button" class="quiet-btn clear-btn" data-variable-id="${value.variable_id}">设为空</button>
       </div>
     `;
   }).join("");
 
   editor.innerHTML = `
     <div class="header">
-      <input id="record-name-input" value="${state.recordDetail.display_name}" />
-      <button id="rename-record-btn" type="button" class="ghost">更新名称</button>
+      <div class="record-title-block">
+        <input id="record-name-input" value="${state.recordDetail.display_name}" />
+        <p class="muted">低频操作：通常只在回看历史时修改记录名。</p>
+      </div>
+      <details class="more-actions">
+        <summary>更多</summary>
+        <button id="rename-record-btn" type="button" class="quiet-btn">更新记录名</button>
+      </details>
     </div>
     <div class="value-grid">${rows}</div>
-    <div class="section-header">
-      <p class="muted">留空会保存为空值，BOOL 统一按 0/1 存储。</p>
+    <div class="editor-footer">
+      <p class="muted">留空会保存为空值，FLOAT 支持算式，BOOL 统一按 0/1 存储。</p>
       <button id="save-record-btn" type="button">保存记录</button>
     </div>
   `;
@@ -143,7 +169,7 @@ function renderRecordEditor() {
       const variableId = Number(button.dataset.variableId);
       const input = editor.querySelector(`[data-variable-id="${variableId}"]`);
       if (!input) return;
-      if (input.type === "checkbox") input.checked = false;
+      if (input.tagName === "SELECT") input.value = "null";
       else input.value = "";
     };
   });
@@ -278,7 +304,10 @@ async function saveRecordValues() {
     const input = document.querySelector(`[data-variable-id="${value.variable_id}"]`);
     if (!input) return { variable_id: value.variable_id, is_null: true };
     if (value.value_type === "bool") {
-      return { variable_id: value.variable_id, value_text: input.checked ? "1" : "0", is_null: false };
+      if (input.value === "null") {
+        return { variable_id: value.variable_id, value_text: null, is_null: true };
+      }
+      return { variable_id: value.variable_id, value_text: input.value, is_null: false };
     }
     const raw = input.value.trim();
     return { variable_id: value.variable_id, value_text: raw, is_null: raw === "" };
@@ -350,6 +379,35 @@ async function createRecord() {
   } catch (error) {
     window.alert(error.message);
   }
+}
+
+async function saveProjectDetail(event) {
+  event.preventDefault();
+  try {
+    await api(`/api/projects/${state.selectedProjectId}`, {
+      method: "PUT",
+      body: JSON.stringify({
+        name: $("edit-project-name").value.trim(),
+        description: $("edit-project-description").value.trim(),
+      }),
+    });
+    state.editingProject = false;
+    await loadProjects();
+    await refreshSelectedProject();
+    renderProjects();
+  } catch (error) {
+    window.alert(error.message);
+  }
+}
+
+function startEditProject() {
+  state.editingProject = true;
+  renderProjectDetail();
+}
+
+function cancelEditProject() {
+  state.editingProject = false;
+  renderProjectDetail();
 }
 
 async function submitFit(event) {
@@ -451,9 +509,13 @@ async function bootstrap() {
 
 $("login-form").addEventListener("submit", login);
 $("project-form").addEventListener("submit", createProject);
+$("project-edit-form").addEventListener("submit", saveProjectDetail);
 $("variable-form").addEventListener("submit", createVariable);
 $("fit-form").addEventListener("submit", submitFit);
 $("new-record-btn").addEventListener("click", createRecord);
+$("save-current-record-btn").addEventListener("click", saveRecordValues);
+$("edit-project-btn").addEventListener("click", startEditProject);
+$("cancel-edit-project-btn").addEventListener("click", cancelEditProject);
 $("logout-btn").addEventListener("click", logout);
 
 bindTabs();

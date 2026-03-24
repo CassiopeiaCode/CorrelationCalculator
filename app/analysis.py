@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import ast
+import operator
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from math import exp
@@ -19,13 +21,57 @@ class FitResult:
     curve: list[dict[str, float]]
 
 
+DECIMAL_OPERATORS = {
+    ast.Add: operator.add,
+    ast.Sub: operator.sub,
+    ast.Mult: operator.mul,
+    ast.Div: operator.truediv,
+}
+
+
+def evaluate_decimal_expression(value_text: str) -> Decimal:
+    source = value_text.strip()
+    try:
+        expression = ast.parse(source, mode="eval")
+    except SyntaxError as exc:
+        raise ValueError("Invalid numeric expression.") from exc
+
+    def walk(node: ast.AST) -> Decimal:
+        if isinstance(node, ast.Expression):
+            return walk(node.body)
+        if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
+            segment = ast.get_source_segment(source, node)
+            if segment is None:
+                return Decimal(str(node.value))
+            return Decimal(segment)
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.UAdd, ast.USub)):
+            operand = walk(node.operand)
+            return operand if isinstance(node.op, ast.UAdd) else -operand
+        if isinstance(node, ast.BinOp) and type(node.op) in DECIMAL_OPERATORS:
+            left = walk(node.left)
+            right = walk(node.right)
+            if isinstance(node.op, ast.Div) and right == 0:
+                raise ValueError("Division by zero is not allowed.")
+            return DECIMAL_OPERATORS[type(node.op)](left, right)
+        raise ValueError("Only numbers, parentheses, and + - * / are supported.")
+
+    try:
+        return walk(expression)
+    except (InvalidOperation, ZeroDivisionError) as exc:
+        raise ValueError("Invalid numeric expression.") from exc
+
+
+def normalize_decimal_text(value_text: str) -> str:
+    return str(evaluate_decimal_expression(value_text))
+
+
 def parse_value(value_text: str | None, value_type: str) -> float | None:
     if value_text is None:
         return None
     if value_type == "bool":
         return 1.0 if value_text == "1" else 0.0
     try:
-        return float(Decimal(value_text))
+        return float(evaluate_decimal_expression(value_text))
     except (InvalidOperation, ValueError):
         return None
 
@@ -34,8 +80,8 @@ def display_decimal(value_text: str | None) -> str:
     if value_text is None or value_text == "":
         return ""
     try:
-        decimal_value = Decimal(value_text)
-    except InvalidOperation:
+        decimal_value = evaluate_decimal_expression(value_text)
+    except (InvalidOperation, ValueError):
         return value_text
     normalized = format(decimal_value.normalize(), "f")
     if "." in normalized:

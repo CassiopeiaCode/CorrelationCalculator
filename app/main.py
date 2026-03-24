@@ -13,7 +13,13 @@ from pydantic import BaseModel, Field
 from dotenv import load_dotenv
 from starlette.middleware.sessions import SessionMiddleware
 
-from app.analysis import build_fit, display_decimal, parse_value, pearson_correlation
+from app.analysis import (
+    build_fit,
+    display_decimal,
+    normalize_decimal_text,
+    parse_value,
+    pearson_correlation,
+)
 from app.database import ensure_database, get_connection
 
 
@@ -381,11 +387,11 @@ def save_record_values(project_id: int, record_id: int, payload: RecordSave, _: 
                 raise HTTPException(status_code=400, detail=f"Variable {variable['name']} requires 0 or 1.")
             if variable["value_type"] == "float" and not is_null:
                 try:
-                    Decimal(value_text)
-                except (InvalidOperation, TypeError) as exc:
+                    value_text = normalize_decimal_text(value_text)
+                except (InvalidOperation, TypeError, ValueError) as exc:
                     raise HTTPException(
                         status_code=400,
-                        detail=f"Variable {variable['name']} requires a valid number.",
+                        detail=f"Variable {variable['name']} requires a valid number or expression.",
                     ) from exc
             conn.execute(
                 """

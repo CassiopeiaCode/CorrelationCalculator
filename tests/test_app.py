@@ -94,6 +94,60 @@ class AppTests(unittest.TestCase):
         self.assertEqual(fit_json["points_used"], 2)
         self.assertIsNotNone(fit_json["predicted_y"])
 
+    def test_float_expression_is_evaluated_on_save(self):
+        self.login()
+        project = self.client.post("/api/projects", json={"name": "expr", "description": "calc"}).json()
+        project_id = project["id"]
+        variable = self.client.post(
+            f"/api/projects/{project_id}/variables",
+            json={"name": "score", "kind": "independent", "value_type": "float"},
+        ).json()
+        record = self.client.post(f"/api/projects/{project_id}/records", json={}).json()
+
+        response = self.client.put(
+            f"/api/projects/{project_id}/records/{record['id']}/values",
+            json={
+                "values": [
+                    {"variable_id": variable["id"], "value_text": "3+5/6", "is_null": False},
+                ]
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        value = response.json()["values"][0]
+        self.assertEqual(value["value_text"], "3.833333333333333333333333333")
+        self.assertEqual(value["display_value"], "3.833333333333333333333333333")
+
+    def test_null_and_false_or_zero_are_distinct(self):
+        self.login()
+        project = self.client.post("/api/projects", json={"name": "null-check", "description": ""}).json()
+        project_id = project["id"]
+        bool_var = self.client.post(
+            f"/api/projects/{project_id}/variables",
+            json={"name": "flag", "kind": "independent", "value_type": "bool"},
+        ).json()
+        float_var = self.client.post(
+            f"/api/projects/{project_id}/variables",
+            json={"name": "amount", "kind": "dependent", "value_type": "float"},
+        ).json()
+        record = self.client.post(f"/api/projects/{project_id}/records", json={}).json()
+
+        response = self.client.put(
+            f"/api/projects/{project_id}/records/{record['id']}/values",
+            json={
+                "values": [
+                    {"variable_id": bool_var["id"], "value_text": None, "is_null": True},
+                    {"variable_id": float_var["id"], "value_text": "0", "is_null": False},
+                ]
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        values = {item["variable_id"]: item for item in response.json()["values"]}
+        self.assertTrue(values[bool_var["id"]]["is_null"])
+        self.assertIsNone(values[bool_var["id"]]["value_text"])
+        self.assertFalse(values[float_var["id"]]["is_null"])
+        self.assertEqual(values[float_var["id"]]["value_text"], "0")
+        self.assertEqual(values[float_var["id"]]["display_value"], "0")
+
     def test_exponential_fit_rejects_non_positive_y(self):
         self.login()
         project = self.client.post("/api/projects", json={"name": "exp", "description": ""}).json()

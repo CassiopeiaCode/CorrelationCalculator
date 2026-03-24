@@ -66,8 +66,17 @@
                   <p class="section-kicker">Project Detail</p>
                   <h2 id="project-title"></h2>
                 </div>
+                <button id="edit-project-btn" class="ghost">编辑课题信息</button>
               </div>
               <p id="project-description-text" class="muted project-description"></p>
+              <form id="project-edit-form" class="stack compact hidden">
+                <input id="edit-project-name" placeholder="课题名称" />
+                <textarea id="edit-project-description" placeholder="课题描述"></textarea>
+                <div class="action-cluster">
+                  <button type="submit">保存课题信息</button>
+                  <button id="cancel-edit-project-btn" type="button" class="ghost">取消</button>
+                </div>
+              </form>
 
               <div class="tabs">
                 <button class="tab active" data-tab="records">记录页</button>
@@ -97,8 +106,14 @@
 
                   <div class="subpanel">
                     <div class="section-header">
-                      <h3>记录</h3>
-                      <button id="new-record-btn" class="ghost">新建记录</button>
+                      <div>
+                        <h3>记录</h3>
+                        <p class="section-note">高频操作优先放在这里</p>
+                      </div>
+                      <div class="action-cluster">
+                        <button id="new-record-btn">新建记录</button>
+                        <button id="save-current-record-btn" class="ghost hidden">保存当前记录</button>
+                      </div>
                     </div>
                     <div class="record-layout">
                       <div id="record-list" class="record-list"></div>
